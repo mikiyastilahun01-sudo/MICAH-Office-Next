@@ -1,0 +1,114 @@
+<div class="pdf-root">
+  <!-- Studio Top Bar -->
+  <header class="studio-topbar no-print">
+    <button id="pdf-btn-back" class="icon-btn" type="button" title="Back">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
+        <polyline points="15 18 9 12 15 6"/>
+      </svg>
+    </button>
+
+    <div class="pdf-title-wrap">
+      <div id="pdf-doc-name" class="pdf-doc-name">PDF Reader</div>
+      <div id="pdf-doc-meta" class="pdf-doc-meta" data-i18n="pdf.noFileMeta">1,000+ Page Native Engine</div>
+    </div>
+
+    <button id="pdf-btn-open" class="btn btn-sm btn-ghost" type="button" data-i18n="common.open">Open</button>
+    <button id="pdf-btn-tools" class="btn btn-sm btn-lime" type="button" data-i18n="pdf.tools">Tools</button>
+  </header>
+
+  <!-- Reader Action Toolbar (Hidden until a PDF is open) -->
+  <div id="pdf-toolbar" class="pdf-toolbar hidden no-print">
+    <button id="pdf-btn-thumbs" class="pdf-tbtn" type="button" title="Page Thumbnails">&#9776; Pages</button>
+    <button id="pdf-btn-zoom-out" class="pdf-tbtn" type="button" title="Zoom Out">&minus;</button>
+    <span id="pdf-zoom-lbl" class="pdf-zoom-lbl">100%</span>
+    <button id="pdf-btn-zoom-in" class="pdf-tbtn" type="button" title="Zoom In">+</button>
+    <button id="pdf-btn-zoom-fit" class="pdf-tbtn" type="button" title="Fit Width">Fit</button>
+    <span class="pdf-sep"></span>
+    <button id="pdf-btn-night" class="pdf-tbtn" type="button" data-i18n="pdf.nightMode">Night</button>
+    <button id="pdf-btn-print" class="pdf-tbtn" type="button" data-i18n="common.print">Print</button>
+    <button id="pdf-btn-share" class="pdf-tbtn pdf-tbtn-accent" type="button" data-i18n="common.share">Share</button>
+  </div>
+
+  <!-- Main Workspace -->
+  <div class="pdf-workspace">
+    <!-- Empty State -->
+    <div id="pdf-empty-state" class="pdf-empty">
+      <div class="pdf-empty-icon">PDF</div>
+      <h2 data-i18n="pdf.emptyTitle">Universal Native PDF Reader</h2>
+      <p data-i18n="pdf.emptyDesc">Open 1,000+ page &amp; 100MB+ PDFs instantly with zero crashes, lazy page rendering, native streaming print, and offline PDF-to-Word OCR.</p>
+      <button id="pdf-empty-btn-open" class="btn btn-primary" type="button" data-i18n="pdf.openPdfBtn">Open PDF File</button>
+    </div>
+
+    <!-- Virtualized PDF Scroll Viewport -->
+    <div id="pdf-viewport" class="pdf-viewport hidden">
+      <div id="pdf-pages-container" class="pdf-pages-container"></div>
+    </div>
+
+    <!-- Collapsible Page Thumbnails Drawer -->
+    <aside id="pdf-thumbs-drawer" class="pdf-thumbs-drawer hidden no-print" aria-label="PDF Page Thumbnails">
+      <div class="pdf-drawer-head">
+        <strong data-i18n="pdf.pagesTitle">Pages</strong>
+        <button id="pdf-thumbs-close" class="icon-btn" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div id="pdf-thumbs-grid" class="pdf-thumbs-grid"></div>
+    </aside>
+  </div>
+
+  <!-- Bottom Page Jump & Scrubber Bar -->
+  <footer id="pdf-footer" class="pdf-footer hidden no-print">
+    <button id="pdf-btn-prev" class="pdf-nav-btn" type="button" title="Previous Page">&lsaquo;</button>
+    <input id="pdf-page-slider" class="pdf-page-slider" type="range" min="1" max="1" value="1" />
+    <button id="pdf-btn-next" class="pdf-nav-btn" type="button" title="Next Page">&rsaquo;</button>
+    <button id="pdf-btn-jump" class="pdf-page-pill" type="button" title="Jump to Page">1 / 1</button>
+  </footer>
+
+  <!-- ===================================================================
+       PDF TOOLS & CONVERTERS MODAL (PDF -> WORD OCR & PAGE -> IMAGE)
+       =================================================================== -->
+  <div id="pdf-tools-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true">
+    <div class="modal-card pdf-tools-card">
+      <div class="pdf-tools-head">
+        <h3 data-i18n="pdf.toolsTitle">PDF Tools &amp; Converters</h3>
+        <button id="pdf-tools-close" class="icon-btn" type="button" aria-label="Close">&times;</button>
+      </div>
+
+      <!-- Converter 1: Offline PDF to Word (ML Kit OCR) -->
+      <div class="pdf-tool-group">
+        <div class="pdf-tool-label" data-i18n="pdf.ocrGroupTitle">PDF to Word (Offline OCR)</div>
+        <p class="pdf-tool-desc" data-i18n="pdf.ocrGroupDesc">Extract text from PDF pages offline and open directly in Word Studio.</p>
+        <div class="pdf-range-row">
+          <label>
+            <span data-i18n="pdf.fromPage">From</span>
+            <input id="pdf-ocr-from" class="pdf-num-input" type="number" min="1" value="1" />
+          </label>
+          <label>
+            <span data-i18n="pdf.toPage">To</span>
+            <input id="pdf-ocr-to" class="pdf-num-input" type="number" min="1" value="1" />
+          </label>
+        </div>
+        <div class="pdf-tool-btns">
+          <button id="pdf-act-ocr-current" class="btn btn-sm btn-primary" type="button" data-i18n="pdf.ocrCurrent">Current Page &rarr; Word</button>
+          <button id="pdf-act-ocr-range" class="btn btn-sm btn-lime" type="button" data-i18n="pdf.ocrRange">Range &rarr; Word</button>
+        </div>
+      </div>
+
+      <!-- Converter 2: Export Current Page as High-Res Image -->
+      <div class="pdf-tool-group">
+        <div class="pdf-tool-label" data-i18n="pdf.imgGroupTitle">Export Current Page as Image</div>
+        <div class="pdf-tool-btns">
+          <button id="pdf-act-save-img" class="btn btn-sm btn-ghost" type="button" data-i18n="pdf.savePageImg">Save JPG</button>
+          <button id="pdf-act-share-img" class="btn btn-sm btn-cyan" type="button" data-i18n="pdf.sharePageImg">Share JPG</button>
+        </div>
+      </div>
+
+      <!-- Quick Native Actions -->
+      <div class="pdf-tool-group">
+        <div class="pdf-tool-label" data-i18n="pdf.quickActions">Document Actions</div>
+        <div class="pdf-tool-btns">
+          <button id="pdf-act-modal-print" class="btn btn-sm btn-ghost" type="button" data-i18n="common.print">Print / PDF</button>
+          <button id="pdf-act-modal-share" class="btn btn-sm btn-primary" type="button" data-i18n="common.share">Share PDF</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
