@@ -27,12 +27,13 @@ jobs:
           import glob, re
           lt, gt = chr(60), chr(62)
           m = "Map" + lt + "String, Object" + gt
+          pat = r"\b(List|ArrayList|CopyOnWriteArrayList|Iterator|Set|Collection|Iterable)" + gt
           for path in glob.glob("app/src/main/java/**/*.java", recursive=True):
               with open(path, "r", encoding="utf-8") as f:
                   s = f.read()
               orig = s
               s = s.replace("TypeToken" + lt + "List" + gt + gt + "()", "TypeToken" + lt + "List" + lt + m + gt + gt + "()")
-              s = re.sub(r"\b(List|ArrayList|CopyOnWriteArrayList)" + gt, lambda x: x.group(1) + lt + m + gt, s)
+              s = re.sub(pat, lambda x: x.group(1) + lt + m + gt, s)
               if s != orig:
                   with open(path, "w", encoding="utf-8") as f:
                       f.write(s)
