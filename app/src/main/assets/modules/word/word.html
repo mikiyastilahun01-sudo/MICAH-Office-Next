@@ -1,0 +1,229 @@
+<div class="word-root">
+  <!-- Studio Top Bar -->
+  <header class="studio-topbar no-print">
+    <button id="word-btn-back" class="icon-btn" type="button" title="Back">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
+        <polyline points="15 18 9 12 15 6"/>
+      </svg>
+    </button>
+
+    <input id="word-doc-title" class="studio-doc-title" type="text" value="Untitled.docx" aria-label="Document Title" />
+
+    <button id="word-btn-undo" class="icon-btn word-mini-btn" type="button" title="Undo">&#8630;</button>
+    <button id="word-btn-redo" class="icon-btn word-mini-btn" type="button" title="Redo">&#8631;</button>
+    <button id="word-btn-find-toggle" class="icon-btn word-mini-btn" type="button" title="Find &amp; Replace">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2">
+        <circle cx="11" cy="11" r="7"/>
+        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+      </svg>
+    </button>
+    <button id="word-btn-file-menu" class="btn btn-sm btn-primary" type="button" data-i18n="word.fileMenu">File</button>
+  </header>
+
+  <!-- Ribbon Tab Bar -->
+  <nav class="word-ribbon-tabs no-print" aria-label="Word Ribbon Tabs">
+    <button class="ribbon-tab active" data-ribbon-tab="home" type="button" data-i18n="word.tabHome">Home</button>
+    <button class="ribbon-tab" data-ribbon-tab="insert" type="button" data-i18n="word.tabInsert">Insert</button>
+    <button class="ribbon-tab" data-ribbon-tab="layout" type="button" data-i18n="word.tabLayout">Layout</button>
+    <button class="ribbon-tab" data-ribbon-tab="view" type="button" data-i18n="word.tabView">View</button>
+    <span id="word-autosave-badge" class="word-autosave-badge">Saved</span>
+  </nav>
+
+  <!-- Ribbon Panels -->
+  <div class="word-ribbon-body no-print">
+    <!-- TAB 1: HOME -->
+    <div id="word-panel-home" class="ribbon-panel">
+      <div class="ribbon-row">
+        <select id="word-fmt-header" class="ribbon-select" title="Heading Style">
+          <option value="">Normal</option>
+          <option value="1">Heading 1</option>
+          <option value="2">Heading 2</option>
+          <option value="3">Heading 3</option>
+        </select>
+
+        <select id="word-fmt-font" class="ribbon-select" title="Font Family">
+          <option value="ethiopic">Noto Ethiopic</option>
+          <option value="sans-serif">Sans-Serif</option>
+          <option value="serif">Serif / Georgia</option>
+          <option value="monospace">Monospace</option>
+        </select>
+
+        <select id="word-fmt-size" class="ribbon-select ribbon-select-sm" title="Font Size">
+          <option value="11px">11</option>
+          <option value="12px">12</option>
+          <option value="14px" selected>14</option>
+          <option value="16px">16</option>
+          <option value="18px">18</option>
+          <option value="22px">22</option>
+          <option value="28px">28</option>
+          <option value="36px">36</option>
+        </select>
+
+        <span class="ribbon-sep"></span>
+
+        <button class="rib-btn" data-fmt="bold" type="button" title="Bold"><strong>B</strong></button>
+        <button class="rib-btn" data-fmt="italic" type="button" title="Italic"><em>I</em></button>
+        <button class="rib-btn" data-fmt="underline" type="button" title="Underline"><u>U</u></button>
+        <button class="rib-btn" data-fmt="strike" type="button" title="Strikethrough"><s>S</s></button>
+        <button class="rib-btn" data-script="super" type="button" title="Superscript">X<sup>2</sup></button>
+        <button class="rib-btn" data-script="sub" type="button" title="Subscript">X<sub>2</sub></button>
+
+        <span class="ribbon-sep"></span>
+
+        <label class="rib-color-wrap" title="Text Color">
+          <span class="rib-color-lbl">A</span>
+          <input id="word-fmt-color" type="color" value="#111827" />
+        </label>
+        <label class="rib-color-wrap rib-hl-wrap" title="Highlight Color">
+          <span class="rib-color-lbl">HL</span>
+          <input id="word-fmt-bg" type="color" value="#fff59d" />
+        </label>
+        <button id="word-btn-clear-bg" class="rib-btn" type="button" title="Remove Highlight">No HL</button>
+
+        <span class="ribbon-sep"></span>
+
+        <button class="rib-btn" data-align="" type="button" title="Align Left">&#8676;</button>
+        <button class="rib-btn" data-align="center" type="button" title="Align Center">&#8596;</button>
+        <button class="rib-btn" data-align="right" type="button" title="Align Right">&#8677;</button>
+        <button class="rib-btn" data-align="justify" type="button" title="Justify">&#8801;</button>
+
+        <span class="ribbon-sep"></span>
+
+        <button class="rib-btn" data-list="bullet" type="button" title="Bullet List">&bull; List</button>
+        <button class="rib-btn" data-list="ordered" type="button" title="Numbered List">1. List</button>
+        <button class="rib-btn" data-list="check" type="button" title="Checklist">&#9745; Check</button>
+        <button class="rib-btn" data-indent="-1" type="button" title="Decrease Indent">&larr;Tab</button>
+        <button class="rib-btn" data-indent="+1" type="button" title="Increase Indent">Tab&rarr;</button>
+        <button class="rib-btn" data-fmt="blockquote" type="button" title="Quote">&ldquo;Quote</button>
+        <button id="word-btn-clear-fmt" class="rib-btn" type="button" title="Clear Formatting">Clear</button>
+      </div>
+    </div>
+
+    <!-- TAB 2: INSERT -->
+    <div id="word-panel-insert" class="ribbon-panel hidden">
+      <div class="ribbon-row">
+        <button id="word-ins-image" class="rib-btn rib-btn-accent" type="button" data-i18n="word.insImage">+ Image</button>
+        <button id="word-ins-table" class="rib-btn rib-btn-accent" type="button" data-i18n="word.insTable">+ Table</button>
+        <span class="ribbon-sep"></span>
+        <button id="word-tbl-add-row" class="rib-btn" type="button" data-i18n="word.tblAddRow">+ Row</button>
+        <button id="word-tbl-add-col" class="rib-btn" type="button" data-i18n="word.tblAddCol">+ Col</button>
+        <button id="word-tbl-del-row" class="rib-btn" type="button" data-i18n="word.tblDelRow">- Row</button>
+        <button id="word-tbl-del-col" class="rib-btn" type="button" data-i18n="word.tblDelCol">- Col</button>
+        <button id="word-tbl-del-all" class="rib-btn rib-btn-danger" type="button" data-i18n="word.tblDelete">Del Table</button>
+        <span class="ribbon-sep"></span>
+        <button id="word-ins-link" class="rib-btn" type="button" data-i18n="word.insLink">+ Link</button>
+        <button id="word-ins-hr" class="rib-btn" type="button" data-i18n="word.insDivider">+ Divider</button>
+        <button id="word-ins-date" class="rib-btn" type="button" data-i18n="word.insDate">+ Date</button>
+      </div>
+    </div>
+
+    <!-- TAB 3: LAYOUT -->
+    <div id="word-panel-layout" class="ribbon-panel hidden">
+      <div class="ribbon-row">
+        <label class="rib-field">
+          <span data-i18n="word.pageSize">Size</span>
+          <select id="word-lay-size" class="ribbon-select">
+            <option value="a4" selected>A4</option>
+            <option value="letter">Letter</option>
+            <option value="legal">Legal</option>
+          </select>
+        </label>
+
+        <label class="rib-field">
+          <span data-i18n="word.orientation">Orient</span>
+          <select id="word-lay-orient" class="ribbon-select">
+            <option value="portrait" selected>Portrait</option>
+            <option value="landscape">Landscape</option>
+          </select>
+        </label>
+
+        <label class="rib-field">
+          <span data-i18n="word.margins">Margins</span>
+          <select id="word-lay-margin" class="ribbon-select">
+            <option value="normal" selected>Normal</option>
+            <option value="narrow">Narrow</option>
+            <option value="wide">Wide</option>
+          </select>
+        </label>
+
+        <label class="rib-field">
+          <span data-i18n="word.lineSpacing">Spacing</span>
+          <select id="word-lay-spacing" class="ribbon-select">
+            <option value="1.15">1.15</option>
+            <option value="1.5" selected>1.5</option>
+            <option value="1.8">1.8</option>
+            <option value="2.0">2.0</option>
+          </select>
+        </label>
+      </div>
+    </div>
+
+    <!-- TAB 4: VIEW -->
+    <div id="word-panel-view" class="ribbon-panel hidden">
+      <div class="ribbon-row">
+        <button id="word-view-zoom-out" class="rib-btn" type="button">Zoom -</button>
+        <span id="word-view-zoom-label" class="rib-zoom-lbl">100%</span>
+        <button id="word-view-zoom-in" class="rib-btn" type="button">Zoom +</button>
+        <button id="word-view-zoom-reset" class="rib-btn" type="button">Fit</button>
+        <span class="ribbon-sep"></span>
+        <button id="word-view-mode" class="rib-btn rib-btn-accent" type="button" data-i18n="word.mobileReflow">Mobile Reflow</button>
+        <button id="word-view-dark-paper" class="rib-btn" type="button" data-i18n="word.darkPaper">Dark Paper</button>
+        <button id="word-view-open-find" class="rib-btn" type="button" data-i18n="word.findReplace">Find &amp; Replace</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Find & Replace Bar (Collapsible) -->
+  <div id="word-find-bar" class="word-find-bar hidden no-print">
+    <div class="word-find-row">
+      <input id="word-find-input" class="word-find-input" type="search" data-i18n-placeholder="word.findPlaceholder" placeholder="Find text..." autocomplete="off" />
+      <span id="word-find-count" class="word-find-count">0 / 0</span>
+      <button id="word-find-prev" class="rib-btn" type="button" title="Previous Match">&#9650;</button>
+      <button id="word-find-next" class="rib-btn" type="button" title="Next Match">&#9660;</button>
+      <button id="word-find-close" class="rib-btn" type="button" title="Close">&times;</button>
+    </div>
+    <div class="word-find-row">
+      <input id="word-replace-input" class="word-find-input" type="text" data-i18n-placeholder="word.replacePlaceholder" placeholder="Replace with..." autocomplete="off" />
+      <button id="word-btn-replace-one" class="btn btn-sm btn-ghost" type="button" data-i18n="word.replaceOne">Replace</button>
+      <button id="word-btn-replace-all" class="btn btn-sm btn-primary" type="button" data-i18n="word.replaceAll">All</button>
+    </div>
+  </div>
+
+  <!-- Document Viewport & Paper Sheet -->
+  <div id="word-viewport" class="word-viewport mode-reflow">
+    <div id="word-paper-zoom" class="word-paper-zoom">
+      <div id="word-paper-sheet" class="word-paper-sheet size-a4 orient-portrait margin-normal">
+        <!-- Non-destructive Find highlight overlay layer -->
+        <div id="word-search-overlay" class="word-search-overlay no-print"></div>
+        <!-- Quill Rich Text Mount -->
+        <div id="word-quill-editor"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Status Bar -->
+  <footer class="word-statusbar no-print">
+    <span id="word-stat-counts">0 words &bull; 0 chars</span>
+    <span id="word-stat-pageinfo">A4 &bull; Portrait</span>
+  </footer>
+
+  <!-- File Actions Modal (Open / Save / Save As / Export DOCX / PDF / TXT / Share) -->
+  <div id="word-file-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true">
+    <div class="modal-card word-file-card">
+      <div class="word-file-head">
+        <h3 data-i18n="word.fileActionsTitle">Document Actions</h3>
+        <button id="word-file-close" class="icon-btn" type="button" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="word-file-grid">
+        <button id="word-act-new" class="btn btn-ghost" type="button" data-i18n="word.actNew">New Blank</button>
+        <button id="word-act-open" class="btn btn-ghost" type="button" data-i18n="word.actOpen">Open .DOCX / .TXT</button>
+        <button id="word-act-save" class="btn btn-primary" type="button" data-i18n="common.save">Save</button>
+        <button id="word-act-saveas" class="btn btn-primary" type="button" data-i18n="word.actSaveAsDocx">Save As .DOCX</button>
+        <button id="word-act-export-pdf" class="btn btn-lime" type="button" data-i18n="word.actExportPdf">Export / Print PDF</button>
+        <button id="word-act-export-txt" class="btn btn-ghost" type="button" data-i18n="word.actExportTxt">Export .TXT</button>
+        <button id="word-act-share-docx" class="btn btn-cyan word-grid-wide" type="button" data-i18n="word.actShareDocx">Share as .DOCX</button>
+      </div>
+    </div>
+  </div>
+</div>
