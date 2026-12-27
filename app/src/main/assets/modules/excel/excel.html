@@ -1,0 +1,157 @@
+<div class="xl-root">
+  <!-- Studio Top Bar -->
+  <header class="studio-topbar no-print">
+    <button id="xl-btn-back" class="icon-btn" type="button" title="Back">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
+        <polyline points="15 18 9 12 15 6"/>
+      </svg>
+    </button>
+
+    <input id="xl-doc-title" class="studio-doc-title" type="text" value="Untitled.xlsx" aria-label="Workbook Title" />
+
+    <button id="xl-btn-undo" class="icon-btn xl-mini-btn" type="button" title="Undo">&#8630;</button>
+    <button id="xl-btn-redo" class="icon-btn xl-mini-btn" type="button" title="Redo">&#8631;</button>
+    <button id="xl-btn-file-menu" class="btn btn-sm btn-lime" type="button" data-i18n="xl.fileMenu">File</button>
+  </header>
+
+  <!-- Ribbon Tabs -->
+  <nav class="xl-ribbon-tabs no-print" aria-label="Excel Ribbon Tabs">
+    <button class="xl-tab active" data-xl-tab="home" type="button" data-i18n="xl.tabHome">Format</button>
+    <button class="xl-tab" data-xl-tab="data" type="button" data-i18n="xl.tabData">Data &amp; Grid</button>
+    <span id="xl-autosave-badge" class="xl-autosave-badge">Ready</span>
+  </nav>
+
+  <!-- Ribbon Panels -->
+  <div class="xl-ribbon-body no-print">
+    <!-- TAB 1: FORMAT -->
+    <div id="xl-panel-home" class="xl-ribbon-row">
+      <button id="xl-fmt-bold" class="xl-btn" type="button" title="Bold"><strong>B</strong></button>
+      <button id="xl-fmt-italic" class="xl-btn" type="button" title="Italic"><em>I</em></button>
+
+      <label class="xl-color-wrap" title="Text Color">
+        <span>A</span>
+        <input id="xl-fmt-color" type="color" value="#111827" />
+      </label>
+      <label class="xl-color-wrap" title="Cell Fill Color">
+        <span>Fill</span>
+        <input id="xl-fmt-bg" type="color" value="#dcfce7" />
+      </label>
+      <button id="xl-btn-clear-bg" class="xl-btn" type="button" title="Clear Fill">No Fill</button>
+
+      <span class="xl-sep"></span>
+
+      <button class="xl-btn" data-xl-align="left" type="button" title="Align Left">&#8676;</button>
+      <button class="xl-btn" data-xl-align="center" type="button" title="Align Center">&#8596;</button>
+      <button class="xl-btn" data-xl-align="right" type="button" title="Align Right">&#8677;</button>
+
+      <span class="xl-sep"></span>
+
+      <select id="xl-fmt-num" class="xl-select" title="Number Format">
+        <option value="general">General</option>
+        <option value="number">1,234.56</option>
+        <option value="integer">1,235</option>
+        <option value="currency">$ 1,234.56</option>
+        <option value="etb">ETB 1,234.56</option>
+        <option value="percent">12.3%</option>
+      </select>
+
+      <button id="xl-btn-clear-fmt" class="xl-btn" type="button" data-i18n="xl.clearFmt">Clear Fmt</button>
+    </div>
+
+    <!-- TAB 2: DATA & GRID -->
+    <div id="xl-panel-data" class="xl-ribbon-row hidden">
+      <button id="xl-btn-merge" class="xl-btn xl-btn-accent" type="button" data-i18n="xl.merge">Merge</button>
+      <button id="xl-btn-freeze-row" class="xl-btn" type="button" data-i18n="xl.freezeRow">Freeze Row 1</button>
+      <button id="xl-btn-freeze-col" class="xl-btn" type="button" data-i18n="xl.freezeCol">Freeze Col A</button>
+
+      <span class="xl-sep"></span>
+
+      <button id="xl-btn-sort-asc" class="xl-btn" type="button" title="Sort Active Column Ascending">Sort A&rarr;Z</button>
+      <button id="xl-btn-sort-desc" class="xl-btn" type="button" title="Sort Active Column Descending">Sort Z&rarr;A</button>
+
+      <div class="xl-filter-box">
+        <input id="xl-filter-input" type="search" data-i18n-placeholder="xl.filterPlaceholder" placeholder="Filter col..." autocomplete="off" />
+        <button id="xl-btn-filter-clear" class="xl-filter-x hidden" type="button" title="Clear Filter">&times;</button>
+      </div>
+
+      <span class="xl-sep"></span>
+
+      <button id="xl-btn-ins-row" class="xl-btn" type="button">+ Row</button>
+      <button id="xl-btn-del-row" class="xl-btn xl-btn-danger" type="button">- Row</button>
+      <button id="xl-btn-ins-col" class="xl-btn" type="button">+ Col</button>
+      <button id="xl-btn-del-col" class="xl-btn xl-btn-danger" type="button">- Col</button>
+
+      <span class="xl-sep"></span>
+
+      <button id="xl-btn-more-rows" class="xl-btn xl-btn-accent" type="button">+25 Rows</button>
+      <button id="xl-btn-more-cols" class="xl-btn xl-btn-accent" type="button">+5 Cols</button>
+    </div>
+  </div>
+
+  <!-- Live Formula Bar -->
+  <div class="xl-formula-bar no-print">
+    <input id="xl-cell-ref" class="xl-cell-ref" type="text" value="A1" title="Active Cell or Range (e.g. A1:C3)" autocomplete="off" />
+    <button id="xl-btn-fx" class="xl-fx-btn" type="button" title="Insert Formula">fx</button>
+    <input id="xl-formula-input" class="xl-formula-input" type="text" data-i18n-placeholder="xl.formulaPlaceholder" placeholder="Value or =SUM(A1:A10)..." autocomplete="off" spellcheck="false" />
+    <button id="xl-btn-cancel-edit" class="xl-commit-btn xl-cancel-x" type="button" title="Cancel">&times;</button>
+    <button id="xl-btn-commit" class="xl-commit-btn xl-ok-check" type="button" title="Apply">&#10003;</button>
+  </div>
+
+  <!-- Dynamic Scrollable Grid Viewport -->
+  <div id="xl-grid-viewport" class="xl-grid-viewport">
+    <table id="xl-grid-table" class="xl-grid-table" cellspacing="0" cellpadding="0">
+      <thead id="xl-grid-head"></thead>
+      <tbody id="xl-grid-body"></tbody>
+    </table>
+  </div>
+
+  <!-- Quick Range Stats Strip -->
+  <div class="xl-stats-strip no-print">
+    <span id="xl-range-hint" class="xl-range-hint">Tap cell &bull; Long-press to select range</span>
+    <span id="xl-sel-stats" class="xl-sel-stats"></span>
+  </div>
+
+  <!-- Bottom Multi-Sheet Tabs Bar -->
+  <footer class="xl-sheets-bar no-print">
+    <button id="xl-btn-add-sheet" class="xl-sheet-ctrl" type="button" title="Add Sheet">+</button>
+    <div id="xl-sheets-list" class="xl-sheets-list"></div>
+    <button id="xl-btn-rename-sheet" class="xl-sheet-ctrl" type="button" title="Rename Sheet">&#9998;</button>
+    <button id="xl-btn-del-sheet" class="xl-sheet-ctrl xl-ctrl-danger" type="button" title="Delete Sheet">&times;</button>
+  </footer>
+
+  <!-- Formula Helper Modal (400+ HyperFormula Functions) -->
+  <div id="xl-fx-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true">
+    <div class="modal-sheet xl-fx-sheet">
+      <div class="modal-header">
+        <div>
+          <h3 data-i18n="xl.fxTitle">Offline Formula Library (400+)</h3>
+          <span class="modal-subtitle">Powered by HyperFormula Engine</span>
+        </div>
+        <button id="xl-fx-close" class="icon-btn" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div class="xl-fx-search-wrap">
+        <input id="xl-fx-search" class="word-find-input" type="search" placeholder="Search SUM, VLOOKUP, IF, STDEV..." autocomplete="off" />
+      </div>
+      <div id="xl-fx-list" class="xl-fx-list"></div>
+    </div>
+  </div>
+
+  <!-- File Actions Modal -->
+  <div id="xl-file-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true">
+    <div class="modal-card xl-file-card">
+      <div class="xl-file-head">
+        <h3 data-i18n="xl.fileActionsTitle">Workbook Actions</h3>
+        <button id="xl-file-close" class="icon-btn" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div class="xl-file-grid">
+        <button id="xl-act-new" class="btn btn-ghost" type="button" data-i18n="xl.actNew">New Blank</button>
+        <button id="xl-act-open" class="btn btn-ghost" type="button" data-i18n="xl.actOpen">Open .XLSX / .CSV</button>
+        <button id="xl-act-save" class="btn btn-primary" type="button" data-i18n="common.save">Save</button>
+        <button id="xl-act-saveas" class="btn btn-primary" type="button" data-i18n="xl.actSaveAs">Save As .XLSX</button>
+        <button id="xl-act-export-csv" class="btn btn-ghost" type="button" data-i18n="xl.actExportCsv">Export .CSV</button>
+        <button id="xl-act-print" class="btn btn-lime" type="button" data-i18n="common.print">Print / PDF</button>
+        <button id="xl-act-share" class="btn btn-cyan xl-grid-wide" type="button" data-i18n="xl.actShare">Share as .XLSX</button>
+      </div>
+    </div>
+  </div>
+</div>
