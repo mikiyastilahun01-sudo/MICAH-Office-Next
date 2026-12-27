@@ -1,0 +1,132 @@
+name: Build MICAH Office Next APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Bundle Offline Engines & Build Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Download & Verify 100% Offline Vendor Libraries and Ethiopic Fonts
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          VENDOR_DIR="app/src/main/assets/vendor"
+          FONT_DIR="app/src/main/assets/fonts"
+
+          mkdir -p \
+            "$VENDOR_DIR/quill" \
+            "$VENDOR_DIR/mammoth" \
+            "$VENDOR_DIR/docx" \
+            "$VENDOR_DIR/jszip" \
+            "$VENDOR_DIR/sheetjs" \
+            "$VENDOR_DIR/hyperformula" \
+            "$VENDOR_DIR/fabric" \
+            "$VENDOR_DIR/pptxgenjs" \
+            "$FONT_DIR"
+
+          download_and_verify() {
+            local url="$1"
+            local dest="$2"
+            echo "Downloading: $url -> $dest"
+            curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 20 "$url" -o "$dest"
+
+            if [ ! -s "$dest" ]; then
+              echo "ERROR: Downloaded file is missing or empty: $dest" >&2
+              exit 1
+            fi
+
+            local size
+            size=$(wc -c < "$dest")
+            if [ "$size" -lt 1024 ]; then
+              echo "ERROR: File $dest is suspiciously small (${size} bytes). Check URL: $url" >&2
+              exit 1
+            fi
+
+            if head -c 15 "$dest" | grep -qiE "<!doctype|<html"; then
+              echo "ERROR: Received HTML instead of asset for $dest from $url" >&2
+              exit 1
+            fi
+
+            echo "OK: $dest (${size} bytes)"
+          }
+
+          # 1. Word / DOCX Studio Engines
+          download_and_verify \
+            "https://cdn.jsdelivr.net/npm/quill@2.0.2/dist/quill.js" \
+            "$VENDOR_DIR/quill/quill.min.js"
+
+          download_and_verify \
+            "https://cdn.jsdelivr.net/npm/quill@2.0.2/dist/quill.snow.css" \
+            "$VENDOR_DIR/quill/quill.snow.css"
+
+          download_and_verify \
+            "https://cdn.jsdelivr.net/npm/mammoth@1.11.0/mammoth.browser.min.js" \
+            "$VENDOR_DIR/mammoth/mammoth.browser.min.js"
+
+          download_and_verify \
+            "https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js" \
+            "$VENDOR_DIR/docx/docx.umd.js"
+
+          download_and_verify \
+            "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" \
+            "$VENDOR_DIR/jszip/jszip.min.js"
+
+          # 2. Excel / XLSX Studio Engines
+          download_and_verify \
+            "https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js" \
+            "$VENDOR_DIR/sheetjs/xlsx.full.min.js"
+
+          download_and_verify \
+            "https://cdn.jsdelivr.net/npm/hyperformula/dist/hyperformula.full.min.js" \
+            "$VENDOR_DIR/hyperformula/hyperformula.full.min.js"
+
+          # 3. Slides / PPTX Studio Engines
+          download_and_verify \
+            "https://cdn.jsdelivr.net/npm/fabric@5.3.0/dist/fabric.min.js" \
+            "$VENDOR_DIR/fabric/fabric.min.js"
+
+          download_and_verify \
+            "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js" \
+            "$VENDOR_DIR/pptxgenjs/pptxgen.bundle.js"
+
+          # 4. Offline Ethiopic (Ge'ez) Fonts
+          download_and_verify \
+            "https://cdn.jsdelivr.net/gh/openmaptiles/fonts@master/noto-sans/NotoSansEthiopic-Regular.ttf" \
+            "$FONT_DIR/NotoSansEthiopic-Regular.ttf"
+
+          download_and_verify \
+            "https://cdn.jsdelivr.net/gh/openmaptiles/fonts@master/noto-sans/NotoSansEthiopic-Bold.ttf" \
+            "$FONT_DIR/NotoSansEthiopic-Bold.ttf"
+
+          echo "=== Verified Bundled Offline Assets ==="
+          find "$VENDOR_DIR" "$FONT_DIR" -type f -exec ls -lh {} +
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Assemble Debug APK
+        run: gradle assembleDebug --stacktrace
+
+      - name: Upload MICAH Office Next APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MICAH-Office-Next-Debug-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
