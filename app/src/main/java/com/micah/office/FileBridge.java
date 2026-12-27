@@ -1291,7 +1291,7 @@ public class FileBridge {
             return new ArrayList<>();
         }
         try {
-            Type listType = new TypeToken<List>>() {}.getType();
+            Type listType = new TypeToken<List>>(){}.getType();
             List> parsed = GSON.fromJson(raw, listType);
             return parsed != null ? parsed : new ArrayList<>();
         } catch (Exception e) {
