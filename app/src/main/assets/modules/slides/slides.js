@@ -123,6 +123,83 @@
   }
 
   // =========================================================================
+  // Fabric.js 5.3.0 Android WebView Compatibility Patches
+  // =========================================================================
+
+  function patchFabricCompatOnce() {
+    if (!global.fabric) return;
+
+    // 1. Prevent undefined styles crash in Fabric 5.3.0 (stylesFromArray + Text.prototype)
+    if (global.fabric.util && typeof global.fabric.util.stylesFromArray === 'function' && !global.fabric.util.__micahStylesPatched) {
+      const origStylesFromArray = global.fabric.util.stylesFromArray;
+      global.fabric.util.stylesFromArray = function (styles, text) {
+        if (!styles) return {};
+        const out = origStylesFromArray.call(this, styles, text);
+        return (out && typeof out === 'object') ? out : {};
+      };
+      global.fabric.util.__micahStylesPatched = true;
+    }
+
+    if (global.fabric.Text && global.fabric.Text.prototype && !global.fabric.Text.prototype.__micahGuard) {
+      const origInitDim = global.fabric.Text.prototype.initDimensions;
+      global.fabric.Text.prototype.initDimensions = function () {
+        if (!this.styles || typeof this.styles !== 'object') {
+          this.styles = {};
+        }
+        return origInitDim.apply(this, arguments);
+      };
+      const origSetOpts = global.fabric.Text.prototype.setOptions;
+      if (typeof origSetOpts === 'function') {
+        global.fabric.Text.prototype.setOptions = function (options) {
+          const res = origSetOpts.call(this, options);
+          if (!this.styles || typeof this.styles !== 'object') {
+            this.styles = {};
+          }
+          return res;
+        };
+      }
+      global.fabric.Text.prototype.__micahGuard = true;
+    }
+
+    // 2. Fix Fabric 5.3.0 typo ('alphabetical' -> 'alphabetic') spamming WebView console
+    try {
+      if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D.prototype.__micahBaselinePatched) {
+        const desc = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'textBaseline');
+        if (desc && desc.set) {
+          Object.defineProperty(CanvasRenderingContext2D.prototype, 'textBaseline', {
+            configurable: true,
+            get: desc.get,
+            set: function (val) {
+              desc.set.call(this, val === 'alphabetical' ? 'alphabetic' : val);
+            }
+          });
+        }
+        CanvasRenderingContext2D.prototype.__micahBaselinePatched = true;
+      }
+    } catch (_) {
+      // Ignore WebView descriptor restrictions
+    }
+  }
+
+  function sanitizeSlideJson(rawJson) {
+    if (!rawJson || typeof rawJson !== 'object') {
+      return { version: '5.3.0', background: '#06142B', objects: [] };
+    }
+    const copy = JSON.parse(JSON.stringify(rawJson));
+    if (Array.isArray(copy.objects)) {
+      copy.objects.forEach((o) => {
+        if (!o || typeof o !== 'object') return;
+        if (o.type === 'textbox' || o.type === 'i-text' || o.type === 'text') {
+          if (!o.styles || typeof o.styles !== 'object') {
+            o.styles = {};
+          }
+        }
+      });
+    }
+    return copy;
+  }
+
+  // =========================================================================
   // Slide JSON Builders & Pro Presentation Templates
   // =========================================================================
 
@@ -158,7 +235,8 @@
       underline: Boolean(opts.underline),
       fill: opts.fill || '#F5FAFF',
       textAlign: opts.textAlign || 'left',
-      lineHeight: opts.lineHeight || 1.25
+      lineHeight: opts.lineHeight || 1.25,
+      styles: {}
     };
   }
 
@@ -294,6 +372,8 @@
     if (!global.fabric) {
       throw new Error('Fabric.js engine is not loaded');
     }
+    patchFabricCompatOnce();
+
     const el = $('sl-fabric-canvas');
     if (!el) throw new Error('Slide canvas element missing');
 
@@ -382,6 +462,7 @@
         resolve('');
         return;
       }
+      patchFabricCompatOnce();
       const tempEl = document.createElement('canvas');
       tempEl.width = LOGICAL_W;
       tempEl.height = LOGICAL_H;
@@ -391,7 +472,8 @@
         backgroundColor: slideObj.bg || '#06142B'
       });
 
-      staticCanvas.loadFromJSON(slideObj.json || {}, () => {
+      const safeJson = sanitizeSlideJson(slideObj.json);
+      staticCanvas.loadFromJSON(safeJson, () => {
         staticCanvas.setBackgroundColor(slideObj.bg || '#06142B', () => {
           staticCanvas.renderAll();
           let url = '';
@@ -430,7 +512,8 @@
       isLoadingSlide = true;
 
       canvas.discardActiveObject();
-      canvas.loadFromJSON(sl.json || {}, () => {
+      const safeJson = sanitizeSlideJson(sl.json);
+      canvas.loadFromJSON(safeJson, () => {
         canvas.setBackgroundColor(sl.bg || '#06142B', () => {
           canvas.setZoom(currentScale);
           canvas.renderAll();
@@ -617,7 +700,8 @@
       fontWeight: isTitle ? 'bold' : 'normal',
       fill: textColor,
       textAlign: 'left',
-      lineHeight: 1.25
+      lineHeight: 1.25,
+      styles: {}
     });
     commitAddedObject(tb, true);
   }
