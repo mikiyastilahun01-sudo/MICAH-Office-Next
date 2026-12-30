@@ -1,8 +1,8 @@
 /**
  * MICAH Office Next — Word / DOCX Studio Module
  * Powered by docx-preview (Exact Original .DOCX Layout View), Quill 2.0.2 (rich editing + tables),
- * Mammoth.js (.docx edit import), pure-JS offline .doc/RTF reader, docx.js (.docx export),
- * and bundled offline Office fonts (Times New Roman, Calibri, Arial, Cambria, Georgia, Courier New + Ethiopic).
+ * Mammoth.js (.docx edit import), pure-JS offline .doc/RTF reader, docx.js (.docx export with
+ * real OOXML Headers, Footers, Page Numbers & Table Styles), and bundled offline Office fonts.
  */
 (function (global) {
   'use strict';
@@ -48,7 +48,11 @@
         'word.exactBannerLabel': 'Exact Layout View (Original .DOCX)',
         'word.editBannerLabel': 'Edit Mode',
         'word.btnSwitchEdit': 'Edit Document',
-        'word.btnSwitchExact': 'Original Layout'
+        'word.btnSwitchExact': 'Original Layout',
+        'word.hfBtn': 'Header/Footer',
+        'word.hfTitle': 'Header, Footer & Page Numbers',
+        'word.hfApply': 'Apply',
+        'word.hfClear': 'Clear'
       },
       {
         'word.fileMenu': 'ፋይል',
@@ -88,7 +92,11 @@
         'word.exactBannerLabel': 'ትክክለኛ የሰነድ ቅርጽ (Original .DOCX)',
         'word.editBannerLabel': 'የአርትዖት ሁኔታ (Edit Mode)',
         'word.btnSwitchEdit': 'አርትዕ (Edit)',
-        'word.btnSwitchExact': 'ዋና ቅርጽ (Layout)'
+        'word.btnSwitchExact': 'ዋና ቅርጽ (Layout)',
+        'word.hfBtn': 'ራስጌ/ግርጌ',
+        'word.hfTitle': 'ራስጌ፣ ግርጌ እና የገጽ ቁጥር',
+        'word.hfApply': 'ተግብር',
+        'word.hfClear': 'አጽዳ'
       }
     );
   }
@@ -105,6 +113,37 @@
     { value: 'serif', label: 'Serif', docxName: 'Georgia' },
     { value: 'monospace', label: 'Monospace', docxName: 'Courier New' }
   ];
+
+  const TABLE_STYLE_PRESETS = {
+    blue: {
+      label: 'Tbl: Blue',
+      headerFill: 'E8F3FF',
+      headerText: '0C2144',
+      stripeFill: 'F8FAFC',
+      borderColor: '94A3B8'
+    },
+    navy: {
+      label: 'Tbl: Navy',
+      headerFill: '0C2144',
+      headerText: 'F5FAFF',
+      stripeFill: 'F1F5F9',
+      borderColor: '475569'
+    },
+    emerald: {
+      label: 'Tbl: Green',
+      headerFill: 'DCFCE7',
+      headerText: '064E3B',
+      stripeFill: 'F0FDF4',
+      borderColor: '86EFAC'
+    },
+    minimal: {
+      label: 'Tbl: Grid',
+      headerFill: 'F3F4F6',
+      headerText: '111827',
+      stripeFill: '',
+      borderColor: '64748B'
+    }
+  };
 
   let quillRegistered = false;
   let docxPreviewEngine = null;
@@ -127,21 +166,31 @@
   let editContentLoaded = true;
   let exactBaseScale = 1.0;
 
-  // Layout & View State
+  // Layout, Table Style & Header/Footer State
   let layoutState = {
     size: 'a4',
     orient: 'portrait',
     margin: 'normal',
-    spacing: '1.5'
+    spacing: '1.5',
+    tableStyle: 'blue'
+  };
+  let headerFooterState = {
+    headerText: '',
+    footerText: '',
+    align: 'center',
+    showPageNum: false,
+    pageNumPos: 'footer',
+    pageNumFmt: 'page_of'
   };
   let viewZoom = 1.0;
   let isPageView = false;
   let isDarkPaper = false;
 
   // Find & Replace State
-  let findMatches = []; // [{ index, length }]
+  let findMatches = [];
   let activeMatchIdx = -1;
   let findRefreshTimer = null;
+  let resizeListener = null;
 
   const $ = (id) => (rootEl ? rootEl.querySelector(`#${id}`) : null);
 
@@ -165,11 +214,22 @@
     }
   }
 
+  function resetHeaderFooterState() {
+    headerFooterState = {
+      headerText: '',
+      footerText: '',
+      align: 'center',
+      showPageNum: false,
+      pageNumPos: 'footer',
+      pageNumFmt: 'page_of'
+    };
+  }
+
   // =========================================================================
-  // Offline Office Fonts (@font-face) & Exact Layout CSS Injection
+  // Offline Office Fonts, Exact Layout, Header/Footer & Table Style CSS
   // =========================================================================
 
-  function injectOfficeFontsAndExactCssOnce() {
+  function injectOfficeFontsAndProCssOnce() {
     if (document.getElementById('micah-word-office-fonts-css')) return;
     const f = (file) => resolveAssetUrl(`fonts/${file}`);
     const style = document.createElement('style');
@@ -179,21 +239,16 @@
       @font-face { font-family: 'Times New Roman'; src: url('${f('Tinos-Bold.woff2')}') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
       @font-face { font-family: 'Tinos'; src: url('${f('Tinos-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
       @font-face { font-family: 'Tinos'; src: url('${f('Tinos-Bold.woff2')}') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
-
       @font-face { font-family: 'Calibri'; src: url('${f('Carlito-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
       @font-face { font-family: 'Calibri'; src: url('${f('Carlito-Bold.woff2')}') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
       @font-face { font-family: 'Carlito'; src: url('${f('Carlito-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
-
       @font-face { font-family: 'Arial'; src: url('${f('Arimo-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
       @font-face { font-family: 'Arial'; src: url('${f('Arimo-Bold.woff2')}') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
       @font-face { font-family: 'Helvetica'; src: url('${f('Arimo-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
-
       @font-face { font-family: 'Cambria'; src: url('${f('Caladea-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
       @font-face { font-family: 'Cambria'; src: url('${f('Caladea-Bold.woff2')}') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
-
       @font-face { font-family: 'Georgia'; src: url('${f('Gelasio-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
       @font-face { font-family: 'Georgia'; src: url('${f('Gelasio-Bold.woff2')}') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
-
       @font-face { font-family: 'Courier New'; src: url('${f('CourierPrime-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
       @font-face { font-family: 'Courier New'; src: url('${f('CourierPrime-Bold.woff2')}') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
 
@@ -208,51 +263,98 @@
       .ql-font-serif { font-family: 'Times New Roman', 'Georgia', 'Noto Sans Ethiopic', serif !important; }
       .ql-font-monospace { font-family: 'Courier New', 'Noto Sans Ethiopic', monospace !important; }
 
+      /* Exact DOCX Layout Banner & Viewport */
       .word-exact-banner {
         display: flex; align-items: center; justify-content: space-between; gap: 8px;
         padding: 7px 12px; background: #0C2144; border-bottom: 1px solid rgba(0, 200, 240, 0.3);
         color: #F5FAFF; font-size: 12px; flex-shrink: 0;
       }
       .word-exact-banner.hidden { display: none !important; }
-      .word-exact-badge {
-        display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #00C8F0;
-      }
+      .word-exact-badge { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #00C8F0; }
       .word-exact-toggle-btn {
         border: 1px solid #96FF00; background: rgba(150, 255, 0, 0.14); color: #96FF00;
-        border-radius: 8px; padding: 5px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
-        white-space: nowrap;
+        border-radius: 8px; padding: 5px 12px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
       }
-      .word-exact-toggle-btn.secondary {
-        border-color: #00C8F0; background: rgba(0, 200, 240, 0.14); color: #00C8F0;
-      }
+      .word-exact-toggle-btn.secondary { border-color: #00C8F0; background: rgba(0, 200, 240, 0.14); color: #00C8F0; }
       .word-exact-wrap {
         width: 100%; min-height: 100%; padding: 10px 6px 28px 6px; box-sizing: border-box;
         display: flex; flex-direction: column; align-items: center;
       }
       .word-exact-wrap.hidden { display: none !important; }
-      .word-exact-host {
-        width: auto; max-width: none; transform-origin: top center;
-      }
+      .word-exact-host { width: auto; max-width: none; transform-origin: top center; }
       .word-exact-host .docx-wrapper {
         background: transparent !important; padding: 0 !important;
-        display: flex !important; flex-direction: column !important; align-items: center !important;
-        gap: 14px !important;
+        display: flex !important; flex-direction: column !important; align-items: center !important; gap: 14px !important;
       }
-      .word-exact-host .docx-wrapper > section.docx {
-        box-shadow: 0 6px 22px rgba(0, 0, 0, 0.42) !important;
-        margin-bottom: 0 !important;
+      .word-exact-host .docx-wrapper > section.docx { box-shadow: 0 6px 22px rgba(0, 0, 0, 0.42) !important; margin-bottom: 0 !important; }
+      .word-exact-wrap.dark-paper .word-exact-host .docx-wrapper > section.docx { filter: invert(0.9) hue-rotate(180deg); }
+
+      /* Paper Header & Footer Preview Strips */
+      .word-hf-strip {
+        font-size: 11px; color: #64748B; padding: 6px 4px; cursor: pointer;
+        border-bottom: 1px dashed rgba(148, 163, 184, 0.45); margin-bottom: 10px;
+        white-space: pre-wrap; word-break: break-word;
       }
-      .word-exact-wrap.dark-paper .word-exact-host .docx-wrapper > section.docx {
-        filter: invert(0.9) hue-rotate(180deg);
+      .word-hf-strip.footer {
+        border-bottom: none; border-top: 1px dashed rgba(148, 163, 184, 0.45);
+        margin-bottom: 0; margin-top: 16px;
       }
+      .word-hf-strip.hidden { display: none !important; }
+      .dark-paper .word-hf-strip { color: #91A5BD; border-color: rgba(145, 165, 189, 0.32); }
+
+      /* Table Style Presets inside Quill Editor */
+      #word-paper-sheet table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+      #word-paper-sheet td, #word-paper-sheet th { padding: 7px 10px; border: 1px solid #94A3B8; }
+      #word-paper-sheet.tbl-style-blue tr:first-child td { background: #E8F3FF; color: #0C2144; font-weight: 700; }
+      #word-paper-sheet.tbl-style-blue tr:nth-child(even):not(:first-child) td { background: #F8FAFC; }
+      #word-paper-sheet.tbl-style-navy td { border-color: #475569; }
+      #word-paper-sheet.tbl-style-navy tr:first-child td { background: #0C2144; color: #F5FAFF; font-weight: 700; }
+      #word-paper-sheet.tbl-style-navy tr:nth-child(even):not(:first-child) td { background: #F1F5F9; }
+      #word-paper-sheet.tbl-style-emerald td { border-color: #86EFAC; }
+      #word-paper-sheet.tbl-style-emerald tr:first-child td { background: #DCFCE7; color: #064E3B; font-weight: 700; }
+      #word-paper-sheet.tbl-style-emerald tr:nth-child(even):not(:first-child) td { background: #F0FDF4; }
+      #word-paper-sheet.tbl-style-minimal td { border-color: #64748B; }
+      #word-paper-sheet.tbl-style-minimal tr:first-child td { background: #F3F4F6; color: #111827; font-weight: 700; }
+      #word-paper-sheet.dark-paper tr:nth-child(even):not(:first-child) td { background: rgba(255,255,255,0.04); }
+
+      /* Header/Footer Config Modal */
+      .word-hf-overlay {
+        position: fixed; inset: 0; z-index: 940; background: rgba(4, 12, 28, 0.86);
+        display: flex; align-items: center; justify-content: center; padding: 14px;
+      }
+      .word-hf-overlay.hidden { display: none !important; }
+      .word-hf-card {
+        width: 100%; max-width: 420px; background: #0C2144; color: #F5FAFF;
+        border: 1px solid rgba(0, 200, 240, 0.35); border-radius: 16px; overflow: hidden;
+      }
+      .word-hf-hdr {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 12px 14px; border-bottom: 1px solid rgba(145, 165, 189, 0.22); font-weight: 700; font-size: 14px;
+      }
+      .word-hf-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
+      .word-hf-field label { display: block; color: #91A5BD; margin-bottom: 4px; font-weight: 600; }
+      .word-hf-input, .word-hf-select {
+        width: 100%; box-sizing: border-box; background: #06142B; color: #F5FAFF;
+        border: 1px solid rgba(0, 200, 240, 0.35); border-radius: 8px; padding: 8px 10px; font-size: 13px;
+      }
+      .word-hf-row { display: flex; align-items: center; gap: 8px; }
+      .word-hf-ftr {
+        display: flex; gap: 8px; padding: 10px 14px 12px 14px;
+        border-top: 1px solid rgba(145, 165, 189, 0.22);
+      }
+      .word-hf-btn {
+        flex: 1 1 auto; border-radius: 9px; padding: 9px 12px; font-size: 13px; font-weight: 700; cursor: pointer;
+        border: 1px solid rgba(145, 165, 189, 0.4); background: #06142B; color: #F5FAFF;
+      }
+      .word-hf-btn.lime { border-color: #96FF00; background: #96FF00; color: #06142B; }
       @media print {
         .word-exact-banner { display: none !important; }
         .word-exact-host { zoom: 1 !important; }
+        .word-hf-strip { border-style: solid; border-color: #CBD5E1; }
       }
     `;
     document.head.appendChild(style);
   }
-
   function populateFontDropdown() {
     const sel = $('word-fmt-font');
     if (!sel) return;
@@ -261,31 +363,213 @@
     ).join('');
   }
 
-  function injectExactViewContainers() {
+  function injectWordProContainers() {
     const viewport = $('word-viewport');
-    if (!viewport) return;
+    if (viewport) {
+      if (!$('word-exact-banner') && viewport.parentElement) {
+        const banner = document.createElement('div');
+        banner.id = 'word-exact-banner';
+        banner.className = 'word-exact-banner hidden';
+        banner.innerHTML = `
+          <span id="word-exact-banner-text" class="word-exact-badge"></span>
+          <button id="word-exact-toggle-btn" class="word-exact-toggle-btn" type="button"></button>
+        `;
+        viewport.parentElement.insertBefore(banner, viewport);
+      }
 
-    if (!$('word-exact-banner') && viewport.parentElement) {
-      const banner = document.createElement('div');
-      banner.id = 'word-exact-banner';
-      banner.className = 'word-exact-banner hidden';
-      banner.innerHTML = `
-        <span id="word-exact-banner-text" class="word-exact-badge"></span>
-        <button id="word-exact-toggle-btn" class="word-exact-toggle-btn" type="button"></button>
-      `;
-      viewport.parentElement.insertBefore(banner, viewport);
+      if (!$('word-exact-wrap')) {
+        const wrap = document.createElement('div');
+        wrap.id = 'word-exact-wrap';
+        wrap.className = 'word-exact-wrap hidden';
+        wrap.innerHTML = `
+          <div id="word-exact-styles"></div>
+          <div id="word-exact-host" class="word-exact-host"></div>
+        `;
+        viewport.appendChild(wrap);
+      }
     }
 
-    if (!$('word-exact-wrap')) {
-      const wrap = document.createElement('div');
-      wrap.id = 'word-exact-wrap';
-      wrap.className = 'word-exact-wrap hidden';
-      wrap.innerHTML = `
-        <div id="word-exact-styles"></div>
-        <div id="word-exact-host" class="word-exact-host"></div>
-      `;
-      viewport.appendChild(wrap);
+    // Visual Header & Footer Preview Strips on Paper Sheet
+    const sheet = $('word-paper-sheet');
+    if (sheet) {
+      if (!$('word-paper-header')) {
+        const hdr = document.createElement('div');
+        hdr.id = 'word-paper-header';
+        hdr.className = 'word-hf-strip hidden';
+        sheet.insertBefore(hdr, sheet.firstChild);
+      }
+      if (!$('word-paper-footer')) {
+        const ftr = document.createElement('div');
+        ftr.id = 'word-paper-footer';
+        ftr.className = 'word-hf-strip footer hidden';
+        sheet.appendChild(ftr);
+      }
     }
+
+    // Header/Footer Buttons in Layout & Insert Ribbon Panels
+    const layoutPanel = $('word-panel-layout');
+    if (layoutPanel && !$('word-btn-hf')) {
+      const btn = document.createElement('button');
+      btn.id = 'word-btn-hf';
+      btn.type = 'button';
+      btn.className = 'rib-btn';
+      btn.style.borderColor = '#00C8F0';
+      btn.style.color = '#00C8F0';
+      btn.textContent = `⌸ ${t('word.hfBtn', 'Header/Footer')}`;
+      layoutPanel.appendChild(btn);
+    }
+
+    const insertPanel = $('word-panel-insert');
+    if (insertPanel) {
+      if (!$('word-tbl-style')) {
+        const sel = document.createElement('select');
+        sel.id = 'word-tbl-style';
+        sel.className = 'rib-select';
+        sel.title = 'Table Style';
+        sel.innerHTML = Object.keys(TABLE_STYLE_PRESETS).map((k) =>
+          `<option value="${k}">${TABLE_STYLE_PRESETS[k].label}</option>`
+        ).join('');
+        insertPanel.appendChild(sel);
+      }
+      if (!$('word-ins-hf')) {
+        const btn = document.createElement('button');
+        btn.id = 'word-ins-hf';
+        btn.type = 'button';
+        btn.className = 'rib-btn';
+        btn.textContent = `⌸ ${t('word.hfBtn', 'Header/Footer')}`;
+        insertPanel.appendChild(btn);
+      }
+    }
+
+    // Header / Footer & Page Number Modal
+    if (rootEl && !$('word-hf-modal')) {
+      const modal = document.createElement('div');
+      modal.id = 'word-hf-modal';
+      modal.className = 'word-hf-overlay hidden';
+      modal.innerHTML = `
+        <div class="word-hf-card">
+          <div class="word-hf-hdr">
+            <span>⌸ ${t('word.hfTitle', 'Header, Footer & Page Numbers')}</span>
+            <button type="button" id="word-hf-close" style="background:none;border:none;color:#91A5BD;font-size:20px;cursor:pointer;">&times;</button>
+          </div>
+          <div class="word-hf-body">
+            <div class="word-hf-field">
+              <label for="word-hf-header-inp">Header Text (English / አማርኛ)</label>
+              <input type="text" id="word-hf-header-inp" class="word-hf-input" placeholder="e.g. Company / University Report" />
+            </div>
+            <div class="word-hf-field">
+              <label for="word-hf-footer-inp">Footer Text</label>
+              <input type="text" id="word-hf-footer-inp" class="word-hf-input" placeholder="e.g. Prepared by MICAH Office Next" />
+            </div>
+            <div class="word-hf-row">
+              <div class="word-hf-field" style="flex:1;">
+                <label for="word-hf-align">Alignment</label>
+                <select id="word-hf-align" class="word-hf-select">
+                  <option value="left">Left</option>
+                  <option value="center">Center</option>
+                  <option value="right">Right</option>
+                </select>
+              </div>
+              <div class="word-hf-field" style="flex:1;">
+                <label for="word-hf-pgpos">Page # Place</label>
+                <select id="word-hf-pgpos" class="word-hf-select">
+                  <option value="footer">Footer</option>
+                  <option value="header">Header</option>
+                </select>
+              </div>
+            </div>
+            <div class="word-hf-row" style="justify-content:space-between;">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:#F5FAFF;font-weight:600;">
+                <input type="checkbox" id="word-hf-pgnum" style="width:16px;height:16px;" />
+                Show Page Numbers
+              </label>
+              <select id="word-hf-pgfmt" class="word-hf-select" style="width:148px;">
+                <option value="page_of">Page 1 of N</option>
+                <option value="page_x">Page 1</option>
+                <option value="num_only">1</option>
+              </select>
+            </div>
+          </div>
+          <div class="word-hf-ftr">
+            <button type="button" id="word-hf-clear" class="word-hf-btn">${t('word.hfClear', 'Clear')}</button>
+            <button type="button" id="word-hf-apply" class="word-hf-btn lime">${t('word.hfApply', 'Apply')}</button>
+          </div>
+        </div>
+      `;
+      rootEl.appendChild(modal);
+    }
+  }
+
+  function applyHeaderFooterToPaper() {
+    const hdrEl = $('word-paper-header');
+    const ftrEl = $('word-paper-footer');
+    const hf = headerFooterState;
+
+    const previewPgText = hf.pageNumFmt === 'num_only'
+      ? '1'
+      : (hf.pageNumFmt === 'page_x' ? 'Page 1' : 'Page 1 of N');
+
+    const buildLine = (txt, includePg) => {
+      const clean = String(txt || '').trim();
+      if (clean && includePg) return `${clean}   •   ${previewPgText}`;
+      if (clean) return clean;
+      if (includePg) return previewPgText;
+      return '';
+    };
+
+    const hdrLine = buildLine(hf.headerText, hf.showPageNum && hf.pageNumPos === 'header');
+    const ftrLine = buildLine(hf.footerText, hf.showPageNum && hf.pageNumPos !== 'header');
+
+    if (hdrEl) {
+      hdrEl.textContent = hdrLine;
+      hdrEl.style.textAlign = hf.align || 'center';
+      hdrEl.classList.toggle('hidden', !hdrLine);
+    }
+    if (ftrEl) {
+      ftrEl.textContent = ftrLine;
+      ftrEl.style.textAlign = hf.align || 'center';
+      ftrEl.classList.toggle('hidden', !ftrLine);
+    }
+
+    const active = Boolean(hdrLine || ftrLine);
+    if ($('word-btn-hf')) $('word-btn-hf').classList.toggle('active', active);
+    if ($('word-ins-hf')) $('word-ins-hf').classList.toggle('active', active);
+  }
+
+  async function openHeaderFooterModal() {
+    if (isExactDocxMode) {
+      await enterEditModeFromExact();
+    }
+    const hf = headerFooterState;
+    if ($('word-hf-header-inp')) $('word-hf-header-inp').value = hf.headerText || '';
+    if ($('word-hf-footer-inp')) $('word-hf-footer-inp').value = hf.footerText || '';
+    if ($('word-hf-align')) $('word-hf-align').value = hf.align || 'center';
+    if ($('word-hf-pgnum')) $('word-hf-pgnum').checked = Boolean(hf.showPageNum);
+    if ($('word-hf-pgpos')) $('word-hf-pgpos').value = hf.pageNumPos || 'footer';
+    if ($('word-hf-pgfmt')) $('word-hf-pgfmt').value = hf.pageNumFmt || 'page_of';
+
+    const m = $('word-hf-modal');
+    if (m) m.classList.remove('hidden');
+  }
+
+  function closeHeaderFooterModal() {
+    const m = $('word-hf-modal');
+    if (m) m.classList.add('hidden');
+  }
+
+  function applyHeaderFooterFromModal() {
+    headerFooterState = {
+      headerText: ($('word-hf-header-inp') ? $('word-hf-header-inp').value : '').trim(),
+      footerText: ($('word-hf-footer-inp') ? $('word-hf-footer-inp').value : '').trim(),
+      align: ($('word-hf-align') ? $('word-hf-align').value : 'center') || 'center',
+      showPageNum: Boolean($('word-hf-pgnum') && $('word-hf-pgnum').checked),
+      pageNumPos: ($('word-hf-pgpos') ? $('word-hf-pgpos').value : 'footer') || 'footer',
+      pageNumFmt: ($('word-hf-pgfmt') ? $('word-hf-pgfmt').value : 'page_of') || 'page_of'
+    };
+    applyHeaderFooterToPaper();
+    scheduleAutosave();
+    closeHeaderFooterModal();
+    global.MicahApp.toast('Header / Footer updated (included in .DOCX & Print)', 'success', 2000);
   }
 
   function loadScriptOnce(relPath) {
@@ -299,9 +583,6 @@
     });
   }
 
-  /**
-   * Loads JSZip + docx-preview offline while preserving window.docx (docx.js writer).
-   */
   async function ensureDocxPreviewEngine() {
     if (docxPreviewEngine && typeof docxPreviewEngine.renderAsync === 'function') {
       return docxPreviewEngine;
@@ -321,7 +602,6 @@
           docxPreviewEngine = global.docx;
         }
       } finally {
-        // Restore docx.js writer on window.docx so .DOCX export never collides
         if (savedWriter && savedWriter.Document && savedWriter.Packer) {
           global.docx = savedWriter;
         }
@@ -343,22 +623,17 @@
     if (quillRegistered || !global.Quill) return;
     const Quill = global.Quill;
 
-    // Register Ethiopic + 6 bundled offline English Office fonts
     const Font = Quill.import('formats/font');
     Font.whitelist = OFFICE_FONT_OPTIONS.map((o) => o.value);
     Quill.register(Font, true);
 
-    // Register inline pixel font sizes
     const Size = Quill.import('attributors/style/size');
     Size.whitelist = ['11px', '12px', '14px', '16px', '18px', '22px', '28px', '36px'];
     Quill.register(Size, true);
 
-    // Register horizontal rule (<hr>) block embed blot
     const BlockEmbed = Quill.import('blots/block/embed');
     class DividerBlot extends BlockEmbed {
-      static create() {
-        return super.create();
-      }
+      static create() { return super.create(); }
     }
     DividerBlot.blotName = 'divider';
     DividerBlot.tagName = 'hr';
@@ -370,9 +645,7 @@
   function sanitizeDocTitle(raw, defaultExt = 'docx') {
     let name = String(raw || '').replace(/[\\/:*?"<>|]/g, '_').trim();
     if (!name) name = `Untitled.${defaultExt}`;
-    if (!/\.[a-z0-9]{2,5}$/i.test(name)) {
-      name += `.${defaultExt}`;
-    }
+    if (!/\.[a-z0-9]{2,5}$/i.test(name)) name += `.${defaultExt}`;
     return name;
   }
 
@@ -399,8 +672,7 @@
         text = quill.getText().trim();
       }
       const words = text ? text.split(/\s+/).length : 0;
-      const chars = text.length;
-      countsEl.textContent = `${words} words • ${chars} chars`;
+      countsEl.textContent = `${words} words • ${text.length} chars`;
     }
 
     const pageEl = $('word-stat-pageinfo');
@@ -419,9 +691,7 @@
     isDirty = true;
     setAutosaveStatus('Saving...', 'var(--electric-cyan)');
     if (autosaveTimer) clearTimeout(autosaveTimer);
-    autosaveTimer = setTimeout(() => {
-      persistDraftNow();
-    }, 1000);
+    autosaveTimer = setTimeout(() => { persistDraftNow(); }, 1000);
   }
 
   async function persistDraftNow() {
@@ -432,6 +702,7 @@
       currentFileUri,
       currentFileExt,
       layout: layoutState,
+      headerFooter: headerFooterState,
       delta: quill.getContents(),
       savedAt: Date.now()
     };
@@ -517,9 +788,7 @@
     const exactHost = $('word-exact-host');
     const exactStyles = $('word-exact-styles');
     const paperZoom = $('word-paper-zoom');
-    if (!exactWrap || !exactHost) {
-      throw new Error('Exact layout viewport unavailable');
-    }
+    if (!exactWrap || !exactHost) throw new Error('Exact layout viewport unavailable');
 
     exactHost.innerHTML = '';
     if (exactStyles) exactStyles.innerHTML = '';
@@ -554,9 +823,8 @@
 
   async function loadDocxIntoQuillForEdit() {
     if (editContentLoaded || !rawDocxBytes) return;
-    if (!global.mammoth) {
-      throw new Error('Mammoth.js DOCX editor importer is unavailable');
-    }
+    if (!global.mammoth) throw new Error('Mammoth.js DOCX editor importer is unavailable');
+
     global.MicahApp.showLoading('Preparing Edit Mode...', 'Converting DOCX structure', 45);
     await yieldFrame();
     try {
@@ -627,10 +895,12 @@
   function applyTemplate(templateId) {
     if (!quill) return;
     clearExactDocxState();
+    resetHeaderFooterState();
     const titleEl = $('word-doc-title');
 
     if (templateId === 'resume_cv') {
       if (titleEl) titleEl.value = 'Professional_CV.docx';
+      layoutState.tableStyle = 'navy';
       quill.clipboard.dangerouslyPasteHTML(`
         <h1>FULL NAME</h1>
         <p><strong>Role / Title</strong> &bull; City, Country &bull; email@example.com &bull; +251 900 000 000</p>
@@ -657,6 +927,15 @@
       `);
     } else if (templateId === 'project_report') {
       if (titleEl) titleEl.value = 'Project_Report.docx';
+      layoutState.tableStyle = 'blue';
+      headerFooterState = {
+        headerText: 'Project Progress Report',
+        footerText: 'MICAH Office Next',
+        align: 'right',
+        showPageNum: true,
+        pageNumPos: 'footer',
+        pageNumFmt: 'page_of'
+      };
       const today = new Date().toLocaleDateString();
       quill.clipboard.dangerouslyPasteHTML(`
         <h1>Project Progress Report</h1>
@@ -681,15 +960,18 @@
       `);
     } else {
       if (titleEl) titleEl.value = 'Untitled.docx';
+      layoutState.tableStyle = 'blue';
       quill.setContents([{ insert: '\n' }]);
     }
 
+    applyLayoutToPaper();
+    applyHeaderFooterToPaper();
     quill.history.clear();
     isDirty = false;
     updateStatusBar();
   }
   // =========================================================================
-  // Ribbon UI Sync & Rich Formatting Actions
+  // Ribbon UI Sync, Rich Formatting, Insert & Find/Replace
   // =========================================================================
 
   function getSafeSelection() {
@@ -724,34 +1006,21 @@
     const sel = getSafeSelection();
     const fmt = quill.getFormat(sel.index, sel.length);
 
-    const hdrSel = $('word-fmt-header');
-    if (hdrSel) hdrSel.value = fmt.header ? String(fmt.header) : '';
-
-    const fontSel = $('word-fmt-font');
-    if (fontSel) fontSel.value = fmt.font || 'ethiopic';
-
-    const sizeSel = $('word-fmt-size');
-    if (sizeSel) sizeSel.value = fmt.size || '14px';
+    if ($('word-fmt-header')) $('word-fmt-header').value = fmt.header ? String(fmt.header) : '';
+    if ($('word-fmt-font')) $('word-fmt-font').value = fmt.font || 'ethiopic';
+    if ($('word-fmt-size')) $('word-fmt-size').value = fmt.size || '14px';
 
     rootEl.querySelectorAll('.rib-btn[data-fmt]').forEach((btn) => {
-      const key = btn.getAttribute('data-fmt');
-      btn.classList.toggle('active', Boolean(fmt[key]));
+      btn.classList.toggle('active', Boolean(fmt[btn.getAttribute('data-fmt')]));
     });
-
     rootEl.querySelectorAll('.rib-btn[data-script]').forEach((btn) => {
-      const val = btn.getAttribute('data-script');
-      btn.classList.toggle('active', fmt.script === val);
+      btn.classList.toggle('active', fmt.script === btn.getAttribute('data-script'));
     });
-
     rootEl.querySelectorAll('.rib-btn[data-align]').forEach((btn) => {
-      const val = btn.getAttribute('data-align');
-      const currentAlign = fmt.align || '';
-      btn.classList.toggle('active', currentAlign === val);
+      btn.classList.toggle('active', (fmt.align || '') === btn.getAttribute('data-align'));
     });
-
     rootEl.querySelectorAll('.rib-btn[data-list]').forEach((btn) => {
-      const val = btn.getAttribute('data-list');
-      btn.classList.toggle('active', fmt.list === val);
+      btn.classList.toggle('active', fmt.list === btn.getAttribute('data-list'));
     });
   }
 
@@ -773,12 +1042,15 @@
     sheet.classList.remove(
       'size-a4', 'size-letter', 'size-legal',
       'orient-portrait', 'orient-landscape',
-      'margin-normal', 'margin-narrow', 'margin-wide'
+      'margin-normal', 'margin-narrow', 'margin-wide',
+      'tbl-style-blue', 'tbl-style-navy', 'tbl-style-emerald', 'tbl-style-minimal'
     );
+    const tblKey = TABLE_STYLE_PRESETS[layoutState.tableStyle] ? layoutState.tableStyle : 'blue';
     sheet.classList.add(
       `size-${layoutState.size}`,
       `orient-${layoutState.orient}`,
-      `margin-${layoutState.margin}`
+      `margin-${layoutState.margin}`,
+      `tbl-style-${tblKey}`
     );
     sheet.style.setProperty('--word-line-height', layoutState.spacing);
 
@@ -786,6 +1058,7 @@
     if ($('word-lay-orient')) $('word-lay-orient').value = layoutState.orient;
     if ($('word-lay-margin')) $('word-lay-margin').value = layoutState.margin;
     if ($('word-lay-spacing')) $('word-lay-spacing').value = layoutState.spacing;
+    if ($('word-tbl-style')) $('word-tbl-style').value = tblKey;
 
     updateStatusBar();
     refreshSearchHighlightsOverlay();
@@ -794,18 +1067,15 @@
   function applyViewZoom(nextZoom) {
     viewZoom = Math.max(0.5, Math.min(2.2, Math.round(nextZoom * 100) / 100));
     const lbl = $('word-view-zoom-label');
-    if (lbl) {
-      lbl.textContent = `${Math.round(viewZoom * 100)}%`;
-    }
+    if (lbl) lbl.textContent = `${Math.round(viewZoom * 100)}%`;
+
     if (isExactDocxMode) {
       computeAndApplyExactZoom();
       updateStatusBar();
       return;
     }
     const zoomWrap = $('word-paper-zoom');
-    if (zoomWrap) {
-      zoomWrap.style.transform = viewZoom === 1 ? '' : `scale(${viewZoom})`;
-    }
+    if (zoomWrap) zoomWrap.style.transform = viewZoom === 1 ? '' : `scale(${viewZoom})`;
     updateStatusBar();
     refreshSearchHighlightsOverlay();
   }
@@ -830,9 +1100,7 @@
       const sheet = $('word-paper-sheet');
       const availW = viewport.clientWidth - 24;
       const targetW = sheet ? sheet.offsetWidth : 794;
-      if (availW > 0 && targetW > availW) {
-        applyViewZoom(availW / targetW);
-      }
+      if (availW > 0 && targetW > availW) applyViewZoom(availW / targetW);
     } else {
       applyViewZoom(1.0);
     }
@@ -848,14 +1116,8 @@
     if (btn) btn.classList.toggle('active', isDarkPaper);
   }
 
-  // =========================================================================
-  // Insert Actions (Image, Table, Link, Divider, Date)
-  // =========================================================================
-
   async function insertGalleryImage() {
-    if (isExactDocxMode) {
-      await enterEditModeFromExact();
-    }
+    if (isExactDocxMode) await enterEditModeFromExact();
     try {
       const res = await global.MicahBridge.file.pickImageFromGallery(1400);
       if (!res || res.cancelled || !res.dataUrl) return;
@@ -872,9 +1134,7 @@
   }
 
   async function insertNewTable() {
-    if (isExactDocxMode) {
-      await enterEditModeFromExact();
-    }
+    if (isExactDocxMode) await enterEditModeFromExact();
     const raw = await global.MicahApp.prompt({
       title: 'Insert Table',
       message: 'Enter rows x columns (e.g. 3x3 or 4x2):',
@@ -913,9 +1173,7 @@
   }
 
   async function insertOrEditLink() {
-    if (isExactDocxMode) {
-      await enterEditModeFromExact();
-    }
+    if (isExactDocxMode) await enterEditModeFromExact();
     const sel = getSafeSelection();
     const currentFmt = quill.getFormat(sel.index, sel.length);
     const url = await global.MicahApp.prompt({
@@ -948,37 +1206,23 @@
   }
 
   function insertCurrentDate() {
-    const str = new Date().toLocaleDateString(undefined, {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    });
+    const str = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
     restoreFocusAndApply((sel) => {
       quill.insertText(sel.index, str, 'user');
       quill.setSelection(sel.index + str.length, 0, 'silent');
     });
   }
-  // =========================================================================
-  // Non-Destructive Find & Replace Engine (Highlight Overlay + Next/Prev Jump)
-  // =========================================================================
 
   async function toggleFindBar(forceOpen) {
     const bar = $('word-find-bar');
     if (!bar) return;
     const shouldShow = typeof forceOpen === 'boolean' ? forceOpen : bar.classList.contains('hidden');
-    if (shouldShow && isExactDocxMode) {
-      await enterEditModeFromExact();
-    }
+    if (shouldShow && isExactDocxMode) await enterEditModeFromExact();
     bar.classList.toggle('hidden', !shouldShow);
 
     if (shouldShow) {
       const input = $('word-find-input');
-      if (input) {
-        setTimeout(() => {
-          input.focus();
-          input.select();
-        }, 30);
-      }
+      if (input) setTimeout(() => { input.focus(); input.select(); }, 30);
       runFindSearch(false);
     } else {
       clearFindHighlights();
@@ -988,28 +1232,21 @@
   function clearFindHighlights() {
     findMatches = [];
     activeMatchIdx = -1;
-    const overlay = $('word-search-overlay');
-    if (overlay) overlay.innerHTML = '';
-    const countEl = $('word-find-count');
-    if (countEl) countEl.textContent = '0 / 0';
+    if ($('word-search-overlay')) $('word-search-overlay').innerHTML = '';
+    if ($('word-find-count')) $('word-find-count').textContent = '0 / 0';
   }
 
   function runFindSearch(jumpToFirst = true) {
     if (!quill || isExactDocxMode) return;
-    const input = $('word-find-input');
-    const query = input ? input.value : '';
+    const query = $('word-find-input') ? $('word-find-input').value : '';
     const countEl = $('word-find-count');
 
     findMatches = [];
     activeMatchIdx = -1;
 
-    if (!query) {
-      clearFindHighlights();
-      return;
-    }
+    if (!query) { clearFindHighlights(); return; }
 
-    const fullText = quill.getText();
-    const hay = fullText.toLowerCase();
+    const hay = quill.getText().toLowerCase();
     const needle = query.toLowerCase();
     let pos = 0;
 
@@ -1025,13 +1262,10 @@
       activeMatchIdx = 0;
       if (countEl) countEl.textContent = `1 / ${findMatches.length}`;
       refreshSearchHighlightsOverlay();
-      if (jumpToFirst) {
-        scrollToActiveMatch();
-      }
+      if (jumpToFirst) scrollToActiveMatch();
     } else {
       if (countEl) countEl.textContent = '0 / 0';
-      const overlay = $('word-search-overlay');
-      if (overlay) overlay.innerHTML = '';
+      if ($('word-search-overlay')) $('word-search-overlay').innerHTML = '';
     }
   }
 
@@ -1039,22 +1273,17 @@
     try {
       const startLeaf = quill.getLeaf(matchIndex);
       const endLeaf = quill.getLeaf(matchIndex + matchLength);
-      if (!startLeaf || !startLeaf[0] || !endLeaf || !endLeaf[0]) return [];
-
-      const startNode = startLeaf[0].domNode;
-      const startOff = startLeaf[1];
-      const endNode = endLeaf[0].domNode;
-      const endOff = endLeaf[1];
-
-      if (startNode.nodeType === Node.TEXT_NODE && endNode.nodeType === Node.TEXT_NODE) {
-        const range = document.createRange();
-        range.setStart(startNode, Math.min(startOff, startNode.length));
-        range.setEnd(endNode, Math.min(endOff, endNode.length));
-        return Array.from(range.getClientRects());
+      if (startLeaf && startLeaf[0] && endLeaf && endLeaf[0]) {
+        const sNode = startLeaf[0].domNode;
+        const eNode = endLeaf[0].domNode;
+        if (sNode.nodeType === Node.TEXT_NODE && eNode.nodeType === Node.TEXT_NODE) {
+          const range = document.createRange();
+          range.setStart(sNode, Math.min(startLeaf[1], sNode.length));
+          range.setEnd(eNode, Math.min(endLeaf[1], eNode.length));
+          return Array.from(range.getClientRects());
+        }
       }
-    } catch (_) {
-      // Fallback to Quill bounds below
-    }
+    } catch (_) {}
 
     try {
       const b = quill.getBounds(matchIndex, matchLength);
@@ -1068,9 +1297,7 @@
           height: Math.max(14, b.height * viewZoom)
         }];
       }
-    } catch (_) {
-      // Ignore out-of-range fallback
-    }
+    } catch (_) {}
     return [];
   }
 
@@ -1088,39 +1315,25 @@
     const sheetRect = sheet.getBoundingClientRect();
     const scale = viewZoom || 1;
     const frag = document.createDocumentFragment();
-
     const renderLimit = Math.min(findMatches.length, 300);
-    for (let i = 0; i < renderLimit; i++) {
-      const m = findMatches[i];
-      const rects = getMatchClientRects(m.index, m.length);
-      for (const r of rects) {
-        if (r.width <= 0 || r.height <= 0) continue;
-        const box = document.createElement('div');
-        box.className = i === activeMatchIdx ? 'word-match-box active' : 'word-match-box';
-        box.dataset.matchIdx = String(i);
-        box.style.left = `${(r.left - sheetRect.left) / scale}px`;
-        box.style.top = `${(r.top - sheetRect.top) / scale}px`;
-        box.style.width = `${r.width / scale}px`;
-        box.style.height = `${r.height / scale}px`;
-        frag.appendChild(box);
-      }
-    }
 
-    if (activeMatchIdx >= renderLimit && findMatches[activeMatchIdx]) {
-      const m = findMatches[activeMatchIdx];
-      const rects = getMatchClientRects(m.index, m.length);
-      for (const r of rects) {
+    const addBox = (idx) => {
+      const m = findMatches[idx];
+      if (!m) return;
+      for (const r of getMatchClientRects(m.index, m.length)) {
         if (r.width <= 0 || r.height <= 0) continue;
         const box = document.createElement('div');
-        box.className = 'word-match-box active';
-        box.dataset.matchIdx = String(activeMatchIdx);
+        box.className = idx === activeMatchIdx ? 'word-match-box active' : 'word-match-box';
         box.style.left = `${(r.left - sheetRect.left) / scale}px`;
         box.style.top = `${(r.top - sheetRect.top) / scale}px`;
         box.style.width = `${r.width / scale}px`;
         box.style.height = `${r.height / scale}px`;
         frag.appendChild(box);
       }
-    }
+    };
+
+    for (let i = 0; i < renderLimit; i++) addBox(i);
+    if (activeMatchIdx >= renderLimit) addBox(activeMatchIdx);
 
     overlay.innerHTML = '';
     overlay.appendChild(frag);
@@ -1136,37 +1349,27 @@
   }
 
   function jumpFindMatch(delta) {
-    if (findMatches.length === 0) {
-      runFindSearch(true);
-      return;
-    }
+    if (findMatches.length === 0) { runFindSearch(true); return; }
     activeMatchIdx = (activeMatchIdx + delta + findMatches.length) % findMatches.length;
-    const countEl = $('word-find-count');
-    if (countEl) {
-      countEl.textContent = `${activeMatchIdx + 1} / ${findMatches.length}`;
-    }
+    if ($('word-find-count')) $('word-find-count').textContent = `${activeMatchIdx + 1} / ${findMatches.length}`;
     refreshSearchHighlightsOverlay();
     scrollToActiveMatch();
   }
 
   function replaceCurrentMatch() {
     if (!quill || isExactDocxMode || findMatches.length === 0 || activeMatchIdx < 0) return;
-    const repInput = $('word-replace-input');
-    const replacement = repInput ? repInput.value : '';
+    const replacement = $('word-replace-input') ? $('word-replace-input').value : '';
     const match = findMatches[activeMatchIdx];
     const fmt = quill.getFormat(match.index, match.length);
 
     quill.deleteText(match.index, match.length, 'user');
-    if (replacement) {
-      quill.insertText(match.index, replacement, fmt, 'user');
-    }
+    if (replacement) quill.insertText(match.index, replacement, fmt, 'user');
 
     const prevIdx = activeMatchIdx;
     runFindSearch(false);
     if (findMatches.length > 0) {
       activeMatchIdx = Math.min(prevIdx, findMatches.length - 1);
-      const countEl = $('word-find-count');
-      if (countEl) countEl.textContent = `${activeMatchIdx + 1} / ${findMatches.length}`;
+      if ($('word-find-count')) $('word-find-count').textContent = `${activeMatchIdx + 1} / ${findMatches.length}`;
       refreshSearchHighlightsOverlay();
       scrollToActiveMatch();
     }
@@ -1174,24 +1377,21 @@
 
   function replaceAllMatches() {
     if (!quill || isExactDocxMode || findMatches.length === 0) return;
-    const repInput = $('word-replace-input');
-    const replacement = repInput ? repInput.value : '';
+    const replacement = $('word-replace-input') ? $('word-replace-input').value : '';
     const total = findMatches.length;
 
     for (let i = findMatches.length - 1; i >= 0; i--) {
       const m = findMatches[i];
       const fmt = quill.getFormat(m.index, m.length);
       quill.deleteText(m.index, m.length, 'user');
-      if (replacement) {
-        quill.insertText(m.index, replacement, fmt, 'user');
-      }
+      if (replacement) quill.insertText(m.index, replacement, fmt, 'user');
     }
 
     runFindSearch(false);
     global.MicahApp.toast(`Replaced ${total} match(es)`, 'success');
   }
   // =========================================================================
-  // Real .DOCX Export Builder (docx.js with Office Font Mapping)
+  // Real .DOCX Export Builder (docx.js: Fonts, Tables, Headers/Footers & Page #)
   // =========================================================================
 
   function cssColorToHex(colorStr) {
@@ -1199,9 +1399,7 @@
     const s = String(colorStr).trim();
     if (s.startsWith('#')) {
       const hex = s.slice(1);
-      if (hex.length === 3) {
-        return hex.split('').map((c) => c + c).join('').toUpperCase();
-      }
+      if (hex.length === 3) return hex.split('').map((c) => c + c).join('').toUpperCase();
       if (hex.length === 6) return hex.toUpperCase();
       return undefined;
     }
@@ -1218,9 +1416,7 @@
     if (hasEthiopic) return 'Noto Sans Ethiopic';
     if (el && el.closest) {
       for (const opt of OFFICE_FONT_OPTIONS) {
-        if (el.closest(`.ql-font-${opt.value}`)) {
-          return opt.docxName;
-        }
+        if (el.closest(`.ql-font-${opt.value}`)) return opt.docxName;
       }
     }
     return 'Calibri';
@@ -1241,18 +1437,11 @@
         subScript: Boolean(inherited.subScript),
         font: mapFontName(node.parentElement, txt)
       };
-      if (inherited.underline) {
-        runOpts.underline = { type: docx.UnderlineType.SINGLE };
-      }
-      if (inherited.color) {
-        runOpts.color = inherited.color;
-      }
-      if (inherited.sizeHalfPt) {
-        runOpts.size = inherited.sizeHalfPt;
-      }
-      if (inherited.bgHex) {
-        runOpts.shading = { type: docx.ShadingType.CLEAR, fill: inherited.bgHex };
-      }
+      if (inherited.underline) runOpts.underline = { type: docx.UnderlineType.SINGLE };
+      if (inherited.color) runOpts.color = inherited.color;
+      if (inherited.sizeHalfPt) runOpts.size = inherited.sizeHalfPt;
+      if (inherited.bgHex) runOpts.shading = { type: docx.ShadingType.CLEAR, fill: inherited.bgHex };
+
       const run = new docx.TextRun(runOpts);
       if (inherited.link && docx.ExternalHyperlink) {
         outRuns.push(new docx.ExternalHyperlink({ children: [run], link: inherited.link }));
@@ -1265,10 +1454,7 @@
     if (node.nodeType !== Node.ELEMENT_NODE) return;
     const tag = node.tagName.toUpperCase();
 
-    if (tag === 'BR') {
-      outRuns.push(new docx.TextRun({ break: 1 }));
-      return;
-    }
+    if (tag === 'BR') { outRuns.push(new docx.TextRun({ break: 1 })); return; }
 
     if (tag === 'IMG') {
       const src = node.getAttribute('src') || '';
@@ -1277,8 +1463,7 @@
           const bytes = global.MicahBridge.utils.base64ToUint8Array(src);
           const natW = node.naturalWidth || node.width || 480;
           const natH = node.naturalHeight || node.height || 320;
-          const maxW = 500;
-          const scale = natW > maxW ? maxW / natW : 1;
+          const scale = natW > 500 ? 500 / natW : 1;
           outRuns.push(new docx.ImageRun({
             data: bytes,
             transformation: {
@@ -1308,19 +1493,14 @@
 
     const st = node.style;
     if (st) {
-      if (st.color) {
-        const hex = cssColorToHex(st.color);
-        if (hex) next.color = hex;
-      }
+      if (st.color) { const hex = cssColorToHex(st.color); if (hex) next.color = hex; }
       if (st.backgroundColor) {
         const bgHex = cssColorToHex(st.backgroundColor);
         if (bgHex && bgHex !== 'FFFFFF') next.bgHex = bgHex;
       }
       if (st.fontSize) {
         const px = parseFloat(st.fontSize);
-        if (px > 0) {
-          next.sizeHalfPt = Math.round(px * 1.5);
-        }
+        if (px > 0) next.sizeHalfPt = Math.round(px * 1.5);
       }
     }
 
@@ -1349,19 +1529,14 @@
   function buildParagraphFromElement(el, docx, extraOpts = {}) {
     const runs = [];
     extractInlineRuns(el, {}, docx, runs);
-    if (runs.length === 0) {
-      runs.push(new docx.TextRun(''));
-    }
+    if (runs.length === 0) runs.push(new docx.TextRun(''));
 
     const lineMult = parseFloat(layoutState.spacing) || 1.5;
     const indentLvl = resolveIndentLevel(el);
     const pOpts = {
       children: runs,
       alignment: resolveAlignment(el, docx),
-      spacing: {
-        after: 120,
-        line: Math.round(lineMult * 240)
-      },
+      spacing: { after: 120, line: Math.round(lineMult * 240) },
       ...extraOpts
     };
     if (indentLvl > 0 && !pOpts.bullet && !pOpts.numbering) {
@@ -1374,7 +1549,8 @@
     const trNodes = Array.from(tableEl.querySelectorAll('tr'));
     if (trNodes.length === 0) return null;
 
-    const borderSpec = { style: docx.BorderStyle.SINGLE, size: 4, color: '94A3B8' };
+    const preset = TABLE_STYLE_PRESETS[layoutState.tableStyle] || TABLE_STYLE_PRESETS.blue;
+    const borderSpec = { style: docx.BorderStyle.SINGLE, size: 4, color: preset.borderColor };
     const cellBorders = { top: borderSpec, bottom: borderSpec, left: borderSpec, right: borderSpec };
 
     const rows = trNodes.map((tr, rIdx) => {
@@ -1383,8 +1559,9 @@
       const cellPct = Math.floor(100 / colCount);
 
       const cells = cellNodes.map((cellEl) => {
+        const inherited = rIdx === 0 ? { bold: true, color: preset.headerText } : {};
         const runs = [];
-        extractInlineRuns(cellEl, rIdx === 0 ? { bold: true } : {}, docx, runs);
+        extractInlineRuns(cellEl, inherited, docx, runs);
         if (runs.length === 0) runs.push(new docx.TextRun(''));
 
         const cellOpts = {
@@ -1393,8 +1570,10 @@
           margins: { top: 80, bottom: 80, left: 110, right: 110 },
           children: [new docx.Paragraph({ children: runs })]
         };
-        if (rIdx === 0) {
-          cellOpts.shading = { type: docx.ShadingType.CLEAR, fill: 'E8F3FF' };
+        if (rIdx === 0 && preset.headerFill) {
+          cellOpts.shading = { type: docx.ShadingType.CLEAR, fill: preset.headerFill };
+        } else if (rIdx > 0 && rIdx % 2 === 1 && preset.stripeFill) {
+          cellOpts.shading = { type: docx.ShadingType.CLEAR, fill: preset.stripeFill };
         }
         return new docx.TableCell(cellOpts);
       });
@@ -1408,8 +1587,54 @@
     });
   }
 
+  function buildDocxHeaderOrFooter(docx, isHeader) {
+    const hf = headerFooterState;
+    const text = String(isHeader ? hf.headerText : hf.footerText).trim();
+    const includePg = Boolean(hf.showPageNum)
+      && ((isHeader && hf.pageNumPos === 'header') || (!isHeader && hf.pageNumPos !== 'header'));
+
+    if (!text && !includePg) return null;
+
+    const runs = [];
+    const baseStyle = {
+      font: /[\u1200-\u137F\u1380-\u139F\u2D80-\u2DDF]/.test(text) ? 'Noto Sans Ethiopic' : 'Calibri',
+      size: 18,
+      color: '64748B'
+    };
+
+    if (text) {
+      runs.push(new docx.TextRun({ ...baseStyle, text: includePg ? `${text}   |   ` : text }));
+    }
+
+    if (includePg && docx.PageNumber) {
+      const pgChildren = [];
+      if (hf.pageNumFmt === 'num_only') {
+        pgChildren.push(docx.PageNumber.CURRENT);
+      } else if (hf.pageNumFmt === 'page_x') {
+        pgChildren.push('Page ', docx.PageNumber.CURRENT);
+      } else {
+        pgChildren.push('Page ', docx.PageNumber.CURRENT, ' of ', docx.PageNumber.TOTAL_PAGES);
+      }
+      runs.push(new docx.TextRun({ ...baseStyle, children: pgChildren }));
+    }
+
+    const alignMap = {
+      left: docx.AlignmentType.LEFT,
+      center: docx.AlignmentType.CENTER,
+      right: docx.AlignmentType.RIGHT
+    };
+
+    const para = new docx.Paragraph({
+      alignment: alignMap[hf.align] || docx.AlignmentType.CENTER,
+      children: runs
+    });
+
+    if (isHeader && docx.Header) return new docx.Header({ children: [para] });
+    if (!isHeader && docx.Footer) return new docx.Footer({ children: [para] });
+    return null;
+  }
+
   async function buildRealDocxBytes() {
-    // If user opened a .DOCX in Exact Layout View and made no edits, preserve original bytes 100% losslessly
     if (rawDocxBytes && isExactDocxMode && !isDirty) {
       return rawDocxBytes;
     }
@@ -1432,7 +1657,6 @@
       if (node.nodeType !== Node.ELEMENT_NODE) continue;
 
       const tag = node.tagName.toUpperCase();
-
       if (tag === 'H1') {
         children.push(buildParagraphFromElement(node, docx, { heading: docx.HeadingLevel.HEADING_1 }));
       } else if (tag === 'H2') {
@@ -1471,9 +1695,7 @@
               spacing: { after: 80 }
             }));
           } else {
-            children.push(buildParagraphFromElement(li, docx, {
-              bullet: { level: lvl }
-            }));
+            children.push(buildParagraphFromElement(li, docx, { bullet: { level: lvl } }));
           }
         });
       } else {
@@ -1494,6 +1716,25 @@
     const isLand = layoutState.orient === 'landscape';
     const marginTwips = layoutState.margin === 'narrow' ? 720 : (layoutState.margin === 'wide' ? 2160 : 1440);
 
+    const sectionObj = {
+      properties: {
+        page: {
+          size: {
+            width: isLand ? dim.h : dim.w,
+            height: isLand ? dim.w : dim.h,
+            orientation: isLand ? docx.PageOrientation.LANDSCAPE : docx.PageOrientation.PORTRAIT
+          },
+          margin: { top: marginTwips, right: marginTwips, bottom: marginTwips, left: marginTwips }
+        }
+      },
+      children
+    };
+
+    const hdrObj = buildDocxHeaderOrFooter(docx, true);
+    const ftrObj = buildDocxHeaderOrFooter(docx, false);
+    if (hdrObj) sectionObj.headers = { default: hdrObj };
+    if (ftrObj) sectionObj.footers = { default: ftrObj };
+
     const doc = new docx.Document({
       numbering: {
         config: [
@@ -1509,26 +1750,7 @@
           }
         ]
       },
-      sections: [
-        {
-          properties: {
-            page: {
-              size: {
-                width: isLand ? dim.h : dim.w,
-                height: isLand ? dim.w : dim.h,
-                orientation: isLand ? docx.PageOrientation.LANDSCAPE : docx.PageOrientation.PORTRAIT
-              },
-              margin: {
-                top: marginTwips,
-                right: marginTwips,
-                bottom: marginTwips,
-                left: marginTwips
-              }
-            }
-          },
-          children
-        }
-      ]
+      sections: [sectionObj]
     });
 
     if (typeof docx.Packer.toUint8Array === 'function') {
@@ -1644,9 +1866,7 @@
         }
       }
       if (ac.trim().length >= 8) asciiChunks.push(ac.trim());
-      if (asciiChunks.join('').length > chunks.join('').length) {
-        return asciiChunks.join('\n\n');
-      }
+      if (asciiChunks.join('').length > chunks.join('').length) return asciiChunks.join('\n\n');
     }
     return chunks.join('\n');
   }
@@ -1665,9 +1885,8 @@
       if (ch === '{') {
         depth++;
         if (!skipDepth && src[i + 1] === '\\') {
-          if (src[i + 2] === '*') {
-            skipDepth = depth;
-          } else {
+          if (src[i + 2] === '*') skipDepth = depth;
+          else {
             const m = src.slice(i + 2, i + 26).match(/^([a-zA-Z]+)/);
             if (m && skipWords.has(m[1])) skipDepth = depth;
           }
@@ -1713,11 +1932,8 @@
             else if (word === 'u' && param !== null) {
               const cp = param < 0 ? param + 65536 : param;
               out += String.fromCharCode(cp);
-              if (ucSkip > 0 && i < src.length && src[i] !== '\\' && src[i] !== '{' && src[i] !== '}') {
-                i += ucSkip;
-              } else if (ucSkip > 0 && src.slice(i, i + 2) === "\\'") {
-                i += 4;
-              }
+              if (ucSkip > 0 && i < src.length && src[i] !== '\\' && src[i] !== '{' && src[i] !== '}') i += ucSkip;
+              else if (ucSkip > 0 && src.slice(i, i + 2) === "\\'") i += 4;
             }
           } else {
             i++;
@@ -1758,8 +1974,7 @@
     const endPos = fcClx + lcbClx;
     while (pos < endPos && tblBytes[pos] === 0x01) {
       if (pos + 3 > endPos) return '';
-      const cb = tView.getUint16(pos + 1, true);
-      pos += 3 + cb;
+      pos += 3 + tView.getUint16(pos + 1, true);
     }
     if (pos + 5 > endPos || tblBytes[pos] !== 0x02) return '';
 
@@ -1778,9 +1993,7 @@
       if (ccpText > 0 && rawOut.length >= ccpText) break;
 
       let charCount = cpEnd - cpStart;
-      if (ccpText > 0 && rawOut.length + charCount > ccpText) {
-        charCount = ccpText - rawOut.length;
-      }
+      if (ccpText > 0 && rawOut.length + charCount > ccpText) charCount = ccpText - rawOut.length;
 
       const fcCompressed = tView.getUint32(pcdBase + i * 8 + 2, true);
       const isCompressed = (fcCompressed & 0x40000000) !== 0;
@@ -1788,9 +2001,7 @@
 
       if (isCompressed) {
         const byteOff = Math.floor(fcRaw / 2);
-        if (byteOff < wDoc.length) {
-          rawOut += decodeCp1252(wDoc, byteOff, byteOff + charCount);
-        }
+        if (byteOff < wDoc.length) rawOut += decodeCp1252(wDoc, byteOff, byteOff + charCount);
       } else if (fcRaw < wDoc.length) {
         rawOut += decodeUtf16Le(wDoc, fcRaw, fcRaw + charCount * 2);
       }
@@ -1840,9 +2051,7 @@
     for (let i = 0; i < difat.length; i++) {
       const off = (difat[i] + 1) * sectorSize;
       if (off + sectorSize > bytes.length) break;
-      for (let j = 0; j < intsPerSec; j++) {
-        fat.push(view.getUint32(off + j * 4, true));
-      }
+      for (let j = 0; j < intsPerSec; j++) fat.push(view.getUint32(off + j * 4, true));
     }
 
     const readChain = (startSid, maxBytes) => {
@@ -1861,10 +2070,7 @@
       }
       const out = new Uint8Array(total);
       let cursor = 0;
-      for (let k = 0; k < chunks.length; k++) {
-        out.set(chunks[k], cursor);
-        cursor += chunks[k].length;
-      }
+      for (let k = 0; k < chunks.length; k++) { out.set(chunks[k], cursor); cursor += chunks[k].length; }
       return out;
     };
 
@@ -1890,9 +2096,7 @@
     }
 
     const wDocEntry = entries.worddocument;
-    if (!wDocEntry || wDocEntry.size < 64) {
-      return extractLegacyTextRuns(bytes);
-    }
+    if (!wDocEntry || wDocEntry.size < 64) return extractLegacyTextRuns(bytes);
 
     const miniStream = (rootEntry && rootEntry.startSid < ENDOFCHAIN && rootEntry.size > 0)
       ? readChain(rootEntry.startSid, rootEntry.size) : null;
@@ -1900,9 +2104,7 @@
       ? readChain(firstMiniFatSector, numMiniFatSectors * sectorSize) : new Uint8Array(0);
     const miniFatView = new DataView(miniFatRaw.buffer, miniFatRaw.byteOffset, miniFatRaw.byteLength);
     const miniFat = [];
-    for (let p = 0; p + 4 <= miniFatRaw.length; p += 4) {
-      miniFat.push(miniFatView.getUint32(p, true));
-    }
+    for (let p = 0; p + 4 <= miniFatRaw.length; p += 4) miniFat.push(miniFatView.getUint32(p, true));
 
     const readStream = (entry) => {
       if (!entry) return null;
@@ -1922,10 +2124,7 @@
         }
         const out = new Uint8Array(total);
         let c = 0;
-        for (let k = 0; k < chunks.length; k++) {
-          out.set(chunks[k], c);
-          c += chunks[k].length;
-        }
+        for (let k = 0; k < chunks.length; k++) { out.set(chunks[k], c); c += chunks[k].length; }
         return out;
       }
       return readChain(entry.startSid, entry.size);
@@ -1948,9 +2147,7 @@
       let ccpText = 0;
       const csw = wView.getUint16(32, true);
       const fibRgLwOff = 34 + csw * 2 + 2;
-      if (fibRgLwOff + 16 <= wDoc.length) {
-        ccpText = wView.getUint32(fibRgLwOff + 12, true);
-      }
+      if (fibRgLwOff + 16 <= wDoc.length) ccpText = wView.getUint32(fibRgLwOff + 12, true);
       if (tblBytes && tblBytes.length > 0) {
         const pieceText = parseClxPieceTable(wDoc, wView, tblBytes, ccpText);
         if (pieceText && pieceText.length > 0) return pieceText;
@@ -1998,6 +2195,8 @@
       currentFileUri = meta.uri || fileMeta.uri;
       currentFileExt = ext || 'docx';
       currentCanWrite = Boolean(meta.canWrite);
+      resetHeaderFooterState();
+      applyHeaderFooterToPaper();
 
       let openedMessage = `Opened ${meta.name || fileMeta.name}`;
 
@@ -2206,11 +2405,38 @@
     $('word-btn-find-toggle').addEventListener('click', () => toggleFindBar());
     $('word-btn-file-menu').addEventListener('click', openFileModal);
 
-    const exactToggleBtn = $('word-exact-toggle-btn');
-    if (exactToggleBtn) {
-      exactToggleBtn.addEventListener('click', () => {
+    if ($('word-exact-toggle-btn')) {
+      $('word-exact-toggle-btn').addEventListener('click', () => {
         if (isExactDocxMode) enterEditModeFromExact();
         else showExactDocxMode();
+      });
+    }
+
+    // Header/Footer & Table Style Events
+    if ($('word-btn-hf')) $('word-btn-hf').addEventListener('click', openHeaderFooterModal);
+    if ($('word-ins-hf')) $('word-ins-hf').addEventListener('click', openHeaderFooterModal);
+    if ($('word-paper-header')) $('word-paper-header').addEventListener('click', openHeaderFooterModal);
+    if ($('word-paper-footer')) $('word-paper-footer').addEventListener('click', openHeaderFooterModal);
+    if ($('word-hf-close')) $('word-hf-close').addEventListener('click', closeHeaderFooterModal);
+    if ($('word-hf-apply')) $('word-hf-apply').addEventListener('click', applyHeaderFooterFromModal);
+    if ($('word-hf-clear')) {
+      $('word-hf-clear').addEventListener('click', () => {
+        resetHeaderFooterState();
+        applyHeaderFooterToPaper();
+        scheduleAutosave();
+        closeHeaderFooterModal();
+      });
+    }
+    if ($('word-hf-modal')) {
+      $('word-hf-modal').addEventListener('click', (e) => {
+        if (e.target === $('word-hf-modal')) closeHeaderFooterModal();
+      });
+    }
+    if ($('word-tbl-style')) {
+      $('word-tbl-style').addEventListener('change', (e) => {
+        layoutState.tableStyle = e.target.value || 'blue';
+        applyLayoutToPaper();
+        scheduleAutosave();
       });
     }
 
@@ -2306,26 +2532,10 @@
     $('word-ins-hr').addEventListener('click', insertDividerRule);
     $('word-ins-date').addEventListener('click', insertCurrentDate);
 
-    $('word-lay-size').addEventListener('change', (e) => {
-      layoutState.size = e.target.value;
-      applyLayoutToPaper();
-      scheduleAutosave();
-    });
-    $('word-lay-orient').addEventListener('change', (e) => {
-      layoutState.orient = e.target.value;
-      applyLayoutToPaper();
-      scheduleAutosave();
-    });
-    $('word-lay-margin').addEventListener('change', (e) => {
-      layoutState.margin = e.target.value;
-      applyLayoutToPaper();
-      scheduleAutosave();
-    });
-    $('word-lay-spacing').addEventListener('change', (e) => {
-      layoutState.spacing = e.target.value;
-      applyLayoutToPaper();
-      scheduleAutosave();
-    });
+    $('word-lay-size').addEventListener('change', (e) => { layoutState.size = e.target.value; applyLayoutToPaper(); scheduleAutosave(); });
+    $('word-lay-orient').addEventListener('change', (e) => { layoutState.orient = e.target.value; applyLayoutToPaper(); scheduleAutosave(); });
+    $('word-lay-margin').addEventListener('change', (e) => { layoutState.margin = e.target.value; applyLayoutToPaper(); scheduleAutosave(); });
+    $('word-lay-spacing').addEventListener('change', (e) => { layoutState.spacing = e.target.value; applyLayoutToPaper(); scheduleAutosave(); });
 
     $('word-view-zoom-out').addEventListener('click', () => applyViewZoom(viewZoom - 0.1));
     $('word-view-zoom-in').addEventListener('click', () => applyViewZoom(viewZoom + 0.1));
@@ -2336,10 +2546,7 @@
 
     $('word-find-input').addEventListener('input', () => runFindSearch(true));
     $('word-find-input').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        jumpFindMatch(e.shiftKey ? -1 : 1);
-      }
+      if (e.key === 'Enter') { e.preventDefault(); jumpFindMatch(e.shiftKey ? -1 : 1); }
     });
     $('word-find-prev').addEventListener('click', () => jumpFindMatch(-1));
     $('word-find-next').addEventListener('click', () => jumpFindMatch(1));
@@ -2348,9 +2555,7 @@
     $('word-btn-replace-all').addEventListener('click', replaceAllMatches);
 
     $('word-file-close').addEventListener('click', closeFileModal);
-    $('word-file-modal').addEventListener('click', (e) => {
-      if (e.target === $('word-file-modal')) closeFileModal();
-    });
+    $('word-file-modal').addEventListener('click', (e) => { if (e.target === $('word-file-modal')) closeFileModal(); });
     $('word-act-new').addEventListener('click', createNewBlankDoc);
     $('word-act-open').addEventListener('click', pickAndOpenDocument);
     $('word-act-save').addEventListener('click', () => saveDocument(false));
@@ -2370,7 +2575,10 @@
       currentFileUri = parsed.currentFileUri || '';
       currentFileExt = parsed.currentFileExt || 'docx';
       if (parsed.layout) layoutState = { ...layoutState, ...parsed.layout };
+      if (parsed.headerFooter) headerFooterState = { ...headerFooterState, ...parsed.headerFooter };
+      else resetHeaderFooterState();
       applyLayoutToPaper();
+      applyHeaderFooterToPaper();
       if (parsed.delta) quill.setContents(parsed.delta);
       quill.history.clear();
       isDirty = false;
@@ -2383,8 +2591,6 @@
     }
   }
 
-  let resizeListener = null;
-
   global.MicahApp.registerModule('word', {
     async mount(containerEl, options = {}) {
       rootEl = containerEl;
@@ -2396,16 +2602,17 @@
       viewZoom = 1.0;
       isPageView = false;
       isDarkPaper = false;
-      layoutState = { size: 'a4', orient: 'portrait', margin: 'normal', spacing: '1.5' };
+      layoutState = { size: 'a4', orient: 'portrait', margin: 'normal', spacing: '1.5', tableStyle: 'blue' };
+      resetHeaderFooterState();
       findMatches = [];
       activeMatchIdx = -1;
       rawDocxBytes = null;
       isExactDocxMode = false;
       editContentLoaded = true;
 
-      injectOfficeFontsAndExactCssOnce();
+      injectOfficeFontsAndProCssOnce();
       populateFontDropdown();
-      injectExactViewContainers();
+      injectWordProContainers();
 
       if (global.MicahI18n) {
         global.MicahI18n.applyToDOM(rootEl);
@@ -2420,26 +2627,17 @@
         modules: {
           toolbar: false,
           table: true,
-          history: {
-            delay: 600,
-            maxStack: 200,
-            userOnly: true
-          }
+          history: { delay: 600, maxStack: 200, userOnly: true }
         }
       });
 
       quill.on('selection-change', (range) => {
-        if (range) {
-          lastSelection = range;
-          syncToolbarState();
-        }
+        if (range) { lastSelection = range; syncToolbarState(); }
       });
 
       quill.on('text-change', (delta, oldDelta, source) => {
         updateStatusBar();
-        if (source === 'user') {
-          scheduleAutosave();
-        }
+        if (source === 'user') scheduleAutosave();
         const bar = $('word-find-bar');
         if (bar && !bar.classList.contains('hidden')) {
           if (findRefreshTimer) clearTimeout(findRefreshTimer);
@@ -2449,10 +2647,9 @@
 
       wireUIEvents();
       applyLayoutToPaper();
+      applyHeaderFooterToPaper();
 
-      resizeListener = () => {
-        if (isExactDocxMode) computeAndApplyExactZoom();
-      };
+      resizeListener = () => { if (isExactDocxMode) computeAndApplyExactZoom(); };
       global.addEventListener('resize', resizeListener);
 
       if (options.openFile) {
@@ -2475,21 +2672,11 @@
     },
 
     async unmount() {
-      if (resizeListener) {
-        global.removeEventListener('resize', resizeListener);
-        resizeListener = null;
-      }
-      if (autosaveTimer) {
-        clearTimeout(autosaveTimer);
-        autosaveTimer = null;
-      }
-      if (findRefreshTimer) {
-        clearTimeout(findRefreshTimer);
-        findRefreshTimer = null;
-      }
-      if (isDirty) {
-        await persistDraftNow();
-      }
+      closeHeaderFooterModal();
+      if (resizeListener) { global.removeEventListener('resize', resizeListener); resizeListener = null; }
+      if (autosaveTimer) { clearTimeout(autosaveTimer); autosaveTimer = null; }
+      if (findRefreshTimer) { clearTimeout(findRefreshTimer); findRefreshTimer = null; }
+      if (isDirty) await persistDraftNow();
       clearExactDocxState();
       quill = null;
       rootEl = null;
@@ -2504,6 +2691,11 @@
     },
 
     onBack() {
+      const hfModal = $('word-hf-modal');
+      if (hfModal && !hfModal.classList.contains('hidden')) {
+        closeHeaderFooterModal();
+        return true;
+      }
       const fileModal = $('word-file-modal');
       if (fileModal && !fileModal.classList.contains('hidden')) {
         closeFileModal();
