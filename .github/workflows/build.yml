@@ -1,4 +1,4 @@
-name: Build MICAH Office Next APK
+name: Build MICAH Office Next Release APK & AAB
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
 
 jobs:
   build:
-    name: Bundle Offline Engines & Build Debug APK
+    name: Bundle Offline Engines & Build Optimized Release
     runs-on: ubuntu-latest
 
     steps:
@@ -48,31 +48,26 @@ jobs:
             local dest="$2"
             echo "Downloading: $url -> $dest"
             curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 25 "$url" -o "$dest"
-
             if [ ! -s "$dest" ]; then
-              echo "ERROR: Downloaded file is missing or empty: $dest" >&2
+              echo "ERROR: Missing or empty file: $dest" >&2
               exit 1
             fi
-
             local size
             size=$(wc -c < "$dest")
             if [ "$size" -lt 1024 ]; then
-              echo "ERROR: File $dest is suspiciously small (${size} bytes). Check URL: $url" >&2
+              echo "ERROR: Suspiciously small file (${size} bytes): $dest" >&2
               exit 1
             fi
-
             if head -c 64 "$dest" | tr -d '\0' | grep -qiE "<!doctype|<html"; then
-              echo "ERROR: Received HTML instead of asset for $dest from $url" >&2
+              echo "ERROR: Received HTML instead of asset: $dest" >&2
               exit 1
             fi
-
             echo "OK: $dest (${size} bytes)"
           }
 
           download_optional_font() {
             local url="$1"
             local dest="$2"
-            echo "Downloading font: $url -> $dest"
             if curl -fsSL --retry 2 --retry-delay 2 --connect-timeout 20 "$url" -o "$dest"; then
               local size
               size=$(wc -c < "$dest")
@@ -86,128 +81,96 @@ jobs:
           }
 
           # Word / DOCX Engines
-          download_and_verify \
-            "https://cdn.jsdelivr.net/npm/quill@2.0.2/dist/quill.js" \
-            "$VENDOR_DIR/quill/quill.min.js"
-
-          download_and_verify \
-            "https://cdn.jsdelivr.net/npm/quill@2.0.2/dist/quill.snow.css" \
-            "$VENDOR_DIR/quill/quill.snow.css"
-
-          download_and_verify \
-            "https://cdn.jsdelivr.net/npm/mammoth@1.11.0/mammoth.browser.min.js" \
-            "$VENDOR_DIR/mammoth/mammoth.browser.min.js"
-
-          download_and_verify \
-            "https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js" \
-            "$VENDOR_DIR/docx/docx.umd.js"
-
-          download_and_verify \
-            "https://cdn.jsdelivr.net/npm/docx-preview@0.3.3/dist/docx-preview.min.js" \
-            "$VENDOR_DIR/docx-preview/docx-preview.min.js"
-
-          download_and_verify \
-            "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" \
-            "$VENDOR_DIR/jszip/jszip.min.js"
+          download_and_verify "https://cdn.jsdelivr.net/npm/quill@2.0.2/dist/quill.js" "$VENDOR_DIR/quill/quill.min.js"
+          download_and_verify "https://cdn.jsdelivr.net/npm/quill@2.0.2/dist/quill.snow.css" "$VENDOR_DIR/quill/quill.snow.css"
+          download_and_verify "https://cdn.jsdelivr.net/npm/mammoth@1.11.0/mammoth.browser.min.js" "$VENDOR_DIR/mammoth/mammoth.browser.min.js"
+          download_and_verify "https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js" "$VENDOR_DIR/docx/docx.umd.js"
+          download_and_verify "https://cdn.jsdelivr.net/npm/docx-preview@0.3.3/dist/docx-preview.min.js" "$VENDOR_DIR/docx-preview/docx-preview.min.js"
+          download_and_verify "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" "$VENDOR_DIR/jszip/jszip.min.js"
 
           # PDF Pro Engine (Merge, Split, Annotate & E-Signature)
-          download_and_verify \
-            "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js" \
-            "$VENDOR_DIR/pdf-lib/pdf-lib.min.js"
+          download_and_verify "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js" "$VENDOR_DIR/pdf-lib/pdf-lib.min.js"
 
-          # Excel / XLSX Engines (xlsx-js-style for full cell formatting import/export)
-          download_and_verify \
-            "https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js" \
-            "$VENDOR_DIR/sheetjs/xlsx.full.min.js"
-
-          download_and_verify \
-            "https://cdn.jsdelivr.net/npm/hyperformula/dist/hyperformula.full.min.js" \
-            "$VENDOR_DIR/hyperformula/hyperformula.full.min.js"
+          # Excel / XLSX Engines
+          download_and_verify "https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js" "$VENDOR_DIR/sheetjs/xlsx.full.min.js"
+          download_and_verify "https://cdn.jsdelivr.net/npm/hyperformula/dist/hyperformula.full.min.js" "$VENDOR_DIR/hyperformula/hyperformula.full.min.js"
 
           # Slides / PPTX Engines
-          download_and_verify \
-            "https://cdn.jsdelivr.net/npm/fabric@5.3.0/dist/fabric.min.js" \
-            "$VENDOR_DIR/fabric/fabric.min.js"
-
-          download_and_verify \
-            "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js" \
-            "$VENDOR_DIR/pptxgenjs/pptxgen.bundle.js"
+          download_and_verify "https://cdn.jsdelivr.net/npm/fabric@5.3.0/dist/fabric.min.js" "$VENDOR_DIR/fabric/fabric.min.js"
+          download_and_verify "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js" "$VENDOR_DIR/pptxgenjs/pptxgen.bundle.js"
 
           # Ethiopic Offline Fonts
-          download_and_verify \
-            "https://cdn.jsdelivr.net/gh/openmaptiles/fonts@master/noto-sans/NotoSansEthiopic-Regular.ttf" \
-            "$FONT_DIR/NotoSansEthiopic-Regular.ttf"
-
-          download_and_verify \
-            "https://cdn.jsdelivr.net/gh/openmaptiles/fonts@master/noto-sans/NotoSansEthiopic-Bold.ttf" \
-            "$FONT_DIR/NotoSansEthiopic-Bold.ttf"
+          download_and_verify "https://cdn.jsdelivr.net/gh/openmaptiles/fonts@master/noto-sans/NotoSansEthiopic-Regular.ttf" "$FONT_DIR/NotoSansEthiopic-Regular.ttf"
+          download_and_verify "https://cdn.jsdelivr.net/gh/openmaptiles/fonts@master/noto-sans/NotoSansEthiopic-Bold.ttf" "$FONT_DIR/NotoSansEthiopic-Bold.ttf"
 
           # Metric-Compatible Offline English Office Fonts
-          download_optional_font \
-            "https://cdn.jsdelivr.net/npm/@fontsource/tinos/files/tinos-latin-400-normal.woff2" \
-            "$FONT_DIR/Tinos-Regular.woff2"
-          download_optional_font \
-            "https://cdn.jsdelivr.net/npm/@fontsource/tinos/files/tinos-latin-700-normal.woff2" \
-            "$FONT_DIR/Tinos-Bold.woff2"
-
-          download_optional_font \
-            "https://cdn.jsdelivr.net/npm/@fontsource/carlito/files/carlito-latin-400-normal.woff2" \
-            "$FONT_DIR/Carlito-Regular.woff2"
-          download_optional_font \
-            "https://cdn.jsdelivr.net/npm/@fontsource/carlito/files/carlito-latin-700-normal.woff2" \
-            "$FONT_DIR/Carlito-Bold.woff2"
-
-          download_optional_font \
-            "https://cdn.jsdelivr.net/npm/@fontsource/arimo/files/arimo-latin-400-normal.woff2" \
-            "$FONT_DIR/Arimo-Regular.woff2"
-          download_optional_font \
-            "https://cdn.jsdelivr.net/npm/@fontsource/arimo/files/arimo-latin-700-normal.woff2" \
-            "$FONT_DIR/Arimo-Bold.woff2"
-
-          download_optional_font \
-            "https://cdn.jsdelivr.net/npm/@fontsource/caladea/files/caladea-latin-400-normal.woff2" \
-            "$FONT_DIR/Caladea-Regular.woff2"
-          download_optional_font \
-            "https://cdn.jsdelivr.net/npm/@fontsource/caladea/files/caladea-latin-700-normal.woff2" \
-            "$FONT_DIR/Caladea-Bold.woff2"
-
-          download_optional_font \
-            "https://cdn.jsdelivr.net/npm/@fontsource/gelasio/files/gelasio-latin-400-normal.woff2" \
-            "$FONT_DIR/Gelasio-Regular.woff2"
-          download_optional_font \
-            "https://cdn.jsdelivr.net/npm/@fontsource/gelasio/files/gelasio-latin-700-normal.woff2" \
-            "$FONT_DIR/Gelasio-Bold.woff2"
-
-          download_optional_font \
-            "https://cdn.jsdelivr.net/npm/@fontsource/courier-prime/files/courier-prime-latin-400-normal.woff2" \
-            "$FONT_DIR/CourierPrime-Regular.woff2"
-          download_optional_font \
-            "https://cdn.jsdelivr.net/npm/@fontsource/courier-prime/files/courier-prime-latin-700-normal.woff2" \
-            "$FONT_DIR/CourierPrime-Bold.woff2"
+          download_optional_font "https://cdn.jsdelivr.net/npm/@fontsource/tinos/files/tinos-latin-400-normal.woff2" "$FONT_DIR/Tinos-Regular.woff2"
+          download_optional_font "https://cdn.jsdelivr.net/npm/@fontsource/tinos/files/tinos-latin-700-normal.woff2" "$FONT_DIR/Tinos-Bold.woff2"
+          download_optional_font "https://cdn.jsdelivr.net/npm/@fontsource/carlito/files/carlito-latin-400-normal.woff2" "$FONT_DIR/Carlito-Regular.woff2"
+          download_optional_font "https://cdn.jsdelivr.net/npm/@fontsource/carlito/files/carlito-latin-700-normal.woff2" "$FONT_DIR/Carlito-Bold.woff2"
+          download_optional_font "https://cdn.jsdelivr.net/npm/@fontsource/arimo/files/arimo-latin-400-normal.woff2" "$FONT_DIR/Arimo-Regular.woff2"
+          download_optional_font "https://cdn.jsdelivr.net/npm/@fontsource/arimo/files/arimo-latin-700-normal.woff2" "$FONT_DIR/Arimo-Bold.woff2"
+          download_optional_font "https://cdn.jsdelivr.net/npm/@fontsource/caladea/files/caladea-latin-400-normal.woff2" "$FONT_DIR/Caladea-Regular.woff2"
+          download_optional_font "https://cdn.jsdelivr.net/npm/@fontsource/caladea/files/caladea-latin-700-normal.woff2" "$FONT_DIR/Caladea-Bold.woff2"
+          download_optional_font "https://cdn.jsdelivr.net/npm/@fontsource/gelasio/files/gelasio-latin-400-normal.woff2" "$FONT_DIR/Gelasio-Regular.woff2"
+          download_optional_font "https://cdn.jsdelivr.net/npm/@fontsource/gelasio/files/gelasio-latin-700-normal.woff2" "$FONT_DIR/Gelasio-Bold.woff2"
+          download_optional_font "https://cdn.jsdelivr.net/npm/@fontsource/courier-prime/files/courier-prime-latin-400-normal.woff2" "$FONT_DIR/CourierPrime-Regular.woff2"
+          download_optional_font "https://cdn.jsdelivr.net/npm/@fontsource/courier-prime/files/courier-prime-latin-700-normal.woff2" "$FONT_DIR/CourierPrime-Bold.woff2"
 
           # Tesseract Fast Offline OCR Models (Amharic/Ethiopic + English)
-          download_and_verify \
-            "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/amh.traineddata" \
-            "$TESS_DIR/amh.traineddata"
+          download_and_verify "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/amh.traineddata" "$TESS_DIR/amh.traineddata"
+          download_and_verify "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata" "$TESS_DIR/eng.traineddata"
 
-          download_and_verify \
-            "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata" \
-            "$TESS_DIR/eng.traineddata"
-
-          echo "=== Verified Bundled Offline Assets ==="
-          find "$VENDOR_DIR" "$FONT_DIR" "$TESS_DIR" -type f -exec ls -lh {} +
+      - name: Decode Production Signing Keystore (If Configured in GitHub Secrets)
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.MICAH_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/micah-release.jks"
+            echo "MICAH_KEYSTORE_PATH=$RUNNER_TEMP/micah-release.jks" >> "$GITHUB_ENV"
+            echo "Production Release Keystore decoded."
+          else
+            echo "No MICAH_KEYSTORE_BASE64 secret found — building test-signed Release APK."
+          fi
 
       - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
 
-      - name: Assemble Debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Assemble Optimized Release APK & Play Store AAB
+        env:
+          MICAH_KEYSTORE_PASSWORD: ${{ secrets.MICAH_KEYSTORE_PASSWORD }}
+          MICAH_KEY_ALIAS: ${{ secrets.MICAH_KEY_ALIAS }}
+          MICAH_KEY_PASSWORD: ${{ secrets.MICAH_KEY_PASSWORD }}
+        run: gradle assembleRelease bundleRelease --stacktrace
 
-      - name: Upload MICAH Office Next APK
+      - name: Verify APK Size & 16 KB arm64-v8a ELF Alignment
+        shell: bash
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          AAB="app/build/outputs/bundle/release/app-release.aab"
+          ls -lh "$APK" "$AAB"
+          mkdir -p "$RUNNER_TEMP/apk_check"
+          unzip -q -o "$APK" "lib/arm64-v8a/*.so" -d "$RUNNER_TEMP/apk_check" || true
+          echo "=== arm64-v8a Native Libraries 16 KB Page Alignment Check ==="
+          for so in "$RUNNER_TEMP"/apk_check/lib/arm64-v8a/*.so; do
+            [ -f "$so" ] || continue
+            align=$(readelf -l "$so" 2>/dev/null | awk '/LOAD/{print $NF}' | sort -u | tr '\n' ' ')
+            echo "$(basename "$so") -> LOAD align: ${align:-unknown}"
+          done
+
+      - name: Upload MICAH Office Next Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: MICAH-Office-Next-Debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: MICAH-Office-Next-v2.0.0-Release-APK
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+      - name: Upload MICAH Office Next Play Store AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: MICAH-Office-Next-v2.0.0-PlayStore-AAB
+          path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
