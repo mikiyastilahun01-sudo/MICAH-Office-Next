@@ -253,7 +253,7 @@ public class PdfNativeBridge {
                 int total = session.renderer.getPageCount();
                 int from = Math.max(0, startPage);
                 int to = Math.min(total, from + Math.max(1, Math.min(count, 200)));
-                List> sizes = new ArrayList<>(to - from);
+                List<Object> sizes = new ArrayList<>(to - from);
 
                 for (int i = from; i < to; i++) {
                     try (PdfRenderer.Page page = session.renderer.openPage(i)) {
