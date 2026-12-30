@@ -1,8 +1,8 @@
 /**
  * MICAH Office Next — Excel / XLSX Studio Module
- * Powered by HyperFormula (400+ real offline Excel formulas) and SheetJS (.xlsx & .csv I/O).
- * Supports unlimited dynamic grid expansion, multi-sheet tabs, live formula bar,
- * cell formatting, merge cells, sort/filter, freeze panes, undo/redo, and auto-save drafts.
+ * Powered by HyperFormula (400+ real offline Excel formulas) and xlsx-js-style (.xlsx/.csv I/O).
+ * Supports full cell style import/export, 60fps virtualized grid scrolling for large workbooks,
+ * multi-sheet tabs, live formula bar, merge cells, sort/filter, freeze panes, undo/redo, and drafts.
  */
 (function (global) {
   'use strict';
@@ -52,6 +52,10 @@
   const DEFAULT_ROWS = 40;
   const DEFAULT_COLS = 14;
   const MAX_UNDO_STACK = 45;
+  const VIRTUAL_THRESHOLD = 60;
+  const VIRTUAL_OVERSCAN = 14;
+  const MAX_HF_CELLS = 120000;
+  const MAX_DRAFT_CHARS = 3500000;
 
   const FEATURED_FORMULAS = [
     { name: 'SUM', syntax: '=SUM(A1:A10)', desc: 'Adds all numeric values in a range' },
@@ -76,6 +80,7 @@
 
   let rootEl = null;
   let hfInstance = null;
+  let hfDisabledForSize = false;
 
   // Workbook State
   let workbook = {
@@ -102,10 +107,23 @@
   let undoStack = [];
   let redoStack = [];
 
+  // Virtualization State
+  let vScrollHost = null;
+  let vScrollListener = null;
+  let vScrollRaf = 0;
+  let vRowHeight = 32;
+  let vLastStart = -1;
+  let vLastEnd = -1;
+  let vLastTotal = -1;
+
   // Cached all HyperFormula function names
   let allFormulaNames = null;
 
   const $ = (id) => (rootEl ? rootEl.querySelector(`#${id}`) : null);
+
+  function yieldFrame() {
+    return new Promise((resolve) => setTimeout(resolve, 0));
+  }
 
   // =========================================================================
   // Address & Grid Coordinate Utilities
@@ -196,8 +214,9 @@
       rows,
       cols,
       data: createEmptyGrid(rows, cols),
-      styles: {},      // key "r,c" -> { bold, italic, color, bg, align, numFmt }
+      styles: {},      // key "r,c" -> { bold, italic, color, bg, align, numFmt, border }
       merges: [],      // [{ r1, c1, r2, c2 }]
+      colWidths: {},   // colIndex -> charWidth
       freezeRow1: false,
       freezeColA: false,
       filterCol: -1,
@@ -275,9 +294,9 @@
       });
 
       for (let c = 0; c < 5; c++) {
-        sh.styles[styleKey(0, c)] = { bold: true, bg: '#0C2144', color: '#F5FAFF', align: 'center' };
-        sh.styles[styleKey(7, c)] = { bold: true, bg: '#DCFCE7', color: '#064E3B', numFmt: c >= 1 && c <= 3 ? 'etb' : 'general' };
-        sh.styles[styleKey(8, c)] = { italic: true, bg: '#E0F2FE', numFmt: c >= 1 && c <= 3 ? 'etb' : 'general' };
+        sh.styles[styleKey(0, c)] = { bold: true, bg: '#0C2144', color: '#F5FAFF', align: 'center', border: true };
+        sh.styles[styleKey(7, c)] = { bold: true, bg: '#DCFCE7', color: '#064E3B', border: true, numFmt: c >= 1 && c <= 3 ? 'etb' : 'general' };
+        sh.styles[styleKey(8, c)] = { italic: true, bg: '#E0F2FE', border: true, numFmt: c >= 1 && c <= 3 ? 'etb' : 'general' };
       }
       for (let r = 1; r <= 6; r++) {
         for (let c = 1; c <= 3; c++) {
@@ -315,14 +334,14 @@
       });
 
       for (let c = 0; c < 6; c++) {
-        sh.styles[styleKey(0, c)] = { bold: true, bg: '#0C2144', color: '#F5FAFF', align: 'center' };
+        sh.styles[styleKey(0, c)] = { bold: true, bg: '#0C2144', color: '#F5FAFF', align: 'center', border: true };
       }
       for (let r = 1; r <= 5; r++) {
         sh.styles[styleKey(r, 4)] = { bold: true, align: 'right', numFmt: 'number' };
         sh.styles[styleKey(r, 5)] = { bold: true, align: 'center', bg: '#ECFCCB' };
       }
-      sh.styles[styleKey(7, 0)] = { bold: true, bg: '#DBEAFE' };
-      sh.styles[styleKey(7, 1)] = { bold: true, bg: '#DBEAFE' };
+      sh.styles[styleKey(7, 0)] = { bold: true, bg: '#DBEAFE', border: true };
+      sh.styles[styleKey(7, 1)] = { bold: true, bg: '#DBEAFE', border: true };
       for (let r = 8; r <= 12; r++) {
         sh.styles[styleKey(r, 0)] = { bold: true };
         sh.styles[styleKey(r, 1)] = { bold: true, numFmt: r === 12 ? 'integer' : 'number', align: 'right' };
@@ -359,18 +378,70 @@
     hfInstance = null;
   }
 
+  function computeTrimmedBounds(sh) {
+    let maxR = 0;
+    let maxC = 0;
+    let hasFormula = false;
+    for (let r = 0; r < sh.rows; r++) {
+      const row = sh.data[r];
+      if (!row) continue;
+      for (let c = 0; c < sh.cols; c++) {
+        const v = row[c];
+        if (v !== '' && v !== null && v !== undefined) {
+          if (r > maxR) maxR = r;
+          if (c > maxC) maxC = c;
+          if (!hasFormula && typeof v === 'string' && v.trim().startsWith('=')) {
+            hasFormula = true;
+          }
+        }
+      }
+    }
+    return { rows: maxR + 1, cols: maxC + 1, hasFormula };
+  }
+
   function rebuildHyperFormula() {
     destroyHyperFormula();
+    hfDisabledForSize = false;
+
     if (!global.HyperFormula || typeof global.HyperFormula.buildFromSheets !== 'function') {
       console.warn('HyperFormula library not loaded; formulas will display raw.');
       return;
     }
 
-    const sheetsPayload = {};
+    let totalTrimmedCells = 0;
+    let anyFormula = false;
+    const boundsList = [];
+
     for (const sh of workbook.sheets) {
-      sheetsPayload[sh.name] = sh.data.map((row) =>
-        row.map((val) => (val === '' || val === undefined ? null : val))
-      );
+      const b = computeTrimmedBounds(sh);
+      boundsList.push(b);
+      totalTrimmedCells += b.rows * b.cols;
+      if (b.hasFormula) anyFormula = true;
+    }
+
+    // Protect mobile WebView RAM on massive plain-data spreadsheets (e.g. 50,000-row CSV)
+    if (totalTrimmedCells > MAX_HF_CELLS && !anyFormula) {
+      hfDisabledForSize = true;
+      return;
+    }
+
+    const sheetsPayload = {};
+    for (let i = 0; i < workbook.sheets.length; i++) {
+      const sh = workbook.sheets[i];
+      const b = boundsList[i];
+      const rLimit = Math.min(sh.rows, Math.max(b.rows, DEFAULT_ROWS));
+      const cLimit = Math.min(sh.cols, Math.max(b.cols, DEFAULT_COLS));
+      const mat = new Array(rLimit);
+      for (let r = 0; r < rLimit; r++) {
+        const srcRow = sh.data[r];
+        const outRow = new Array(cLimit);
+        for (let c = 0; c < cLimit; c++) {
+          const val = srcRow ? srcRow[c] : '';
+          outRow[c] = (val === '' || val === undefined) ? null : val;
+        }
+        mat[r] = outRow;
+      }
+      sheetsPayload[sh.name] = mat;
     }
 
     try {
@@ -390,7 +461,7 @@
     }
 
     const isFormula = typeof raw === 'string' && raw.trim().startsWith('=');
-    if (!hfInstance) {
+    if (!hfInstance || (!isFormula && hfDisabledForSize)) {
       return { value: raw, isError: false, isFormula };
     }
 
@@ -401,10 +472,9 @@
       }
       const val = hfInstance.getCellValue({ sheet: sheetId, row: r, col: c });
       if (val === null || val === undefined) {
-        return { value: '', isError: false, isFormula };
+        return { value: isFormula ? '' : raw, isError: false, isFormula };
       }
       if (typeof val === 'object' && val !== null && val.value !== undefined) {
-        // DetailedCellError (e.g. #DIV/0!, #VALUE!, #NAME?, #REF!)
         return { value: String(val.value), isError: true, isFormula };
       }
       return { value: val, isError: false, isFormula };
@@ -436,7 +506,6 @@
       if (fmt === 'percent') {
         return (v * 100).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + '%';
       }
-      // General: avoid floating point noise like 0.30000000000000004
       return Number(v.toPrecision(12)).toString();
     }
 
@@ -447,6 +516,11 @@
     ensureSheetDimensions(sheet, r + 1, c + 1);
     const parsed = parseRawCellInput(inputStr);
     sheet.data[r][c] = parsed;
+
+    const isFormula = typeof parsed === 'string' && parsed.startsWith('=');
+    if (hfDisabledForSize && !isFormula) {
+      return;
+    }
 
     if (hfInstance) {
       try {
@@ -466,8 +540,23 @@
   }
 
   // =========================================================================
-  // Undo / Redo History & Auto-Save Drafts
+  // Undo / Redo History & Auto-Save Drafts (Memory-Aware for Large Files)
   // =========================================================================
+
+  function getWorkbookCellEstimate() {
+    let total = 0;
+    for (const sh of workbook.sheets) {
+      total += sh.rows * sh.cols;
+    }
+    return total;
+  }
+
+  function getDynamicUndoLimit() {
+    const est = getWorkbookCellEstimate();
+    if (est > 200000) return 3;
+    if (est > 50000) return 10;
+    return MAX_UNDO_STACK;
+  }
 
   function cloneWorkbookSnapshot() {
     return JSON.stringify({
@@ -478,11 +567,16 @@
   }
 
   function pushUndoSnapshot() {
-    undoStack.push(cloneWorkbookSnapshot());
-    if (undoStack.length > MAX_UNDO_STACK) {
-      undoStack.shift();
+    const limit = getDynamicUndoLimit();
+    try {
+      undoStack.push(cloneWorkbookSnapshot());
+      while (undoStack.length > limit) {
+        undoStack.shift();
+      }
+      redoStack = [];
+    } catch (_) {
+      undoStack = [];
     }
-    redoStack = [];
     scheduleAutosave();
   }
 
@@ -527,12 +621,17 @@
     isDirty = true;
     setAutosaveBadge('Saving...', 'var(--electric-cyan)');
     if (autosaveTimer) clearTimeout(autosaveTimer);
+    const delay = getWorkbookCellEstimate() > 50000 ? 2200 : 1000;
     autosaveTimer = setTimeout(() => {
       persistDraftNow();
-    }, 1000);
+    }, delay);
   }
 
   async function persistDraftNow() {
+    if (getWorkbookCellEstimate() > 250000) {
+      setAutosaveBadge('Large File — Use Save', 'var(--electric-cyan)');
+      return;
+    }
     const titleEl = $('xl-doc-title');
     const payload = {
       title: titleEl ? titleEl.value : 'Untitled.xlsx',
@@ -542,6 +641,11 @@
       savedAt: Date.now()
     };
     try {
+      const serialized = JSON.stringify(payload);
+      if (serialized.length > MAX_DRAFT_CHARS) {
+        setAutosaveBadge('Large File — Use Save', 'var(--electric-cyan)');
+        return;
+      }
       await global.MicahBridge.file.saveDraft('excel', draftId, payload);
       setAutosaveBadge('Draft Saved', 'var(--neon-lime)');
     } catch (err) {
@@ -550,7 +654,7 @@
     }
   }
   // =========================================================================
-  // Spreadsheet Grid Rendering, Merge Map & Column Filtering
+  // 60fps Virtualized Spreadsheet Grid Rendering, Merges & Column Filtering
   // =========================================================================
 
   function buildMergeLookup(sheet) {
@@ -582,27 +686,82 @@
 
   function rowPassesFilter(sheet, r) {
     if (sheet.filterCol < 0 || !sheet.filterQuery) return true;
-    if (r === 0) return true; // Keep header row visible while filtering
+    if (r === 0) return true;
     const evalObj = getEvaluatedValue(sheet, r, sheet.filterCol);
     const st = sheet.styles[styleKey(r, sheet.filterCol)];
     const txt = formatEvaluatedDisplay(evalObj, st).toLowerCase();
     return txt.includes(sheet.filterQuery.toLowerCase());
   }
 
-  function renderGrid() {
+  function getFilteredRowIndices(sheet) {
+    const hasFilter = sheet.filterCol >= 0 && Boolean(sheet.filterQuery);
+    const out = [];
+    for (let r = 0; r < sheet.rows; r++) {
+      if (!hasFilter || rowPassesFilter(sheet, r)) {
+        out.push(r);
+      }
+    }
+    return out;
+  }
+
+  function buildRowHtml(sh, r, bounds, anchors, covered) {
+    const isRowSel = r >= bounds.r1 && r <= bounds.r2;
+    const isRangeMulti = !(bounds.r1 === bounds.r2 && bounds.c1 === bounds.c2);
+    let tr = `<tr data-row="${r}"><th class="xl-row-hdr ${isRowSel ? 'hdr-active' : ''}" data-row-hdr="${r}">${r + 1}</th>`;
+
+    for (let c = 0; c < sh.cols; c++) {
+      const key = styleKey(r, c);
+      if (covered.has(key)) continue;
+
+      const mergeMeta = anchors.get(key);
+      const spanAttrs = mergeMeta
+        ? ` rowspan="${mergeMeta.rowSpan}" colspan="${mergeMeta.colSpan}"`
+        : '';
+
+      const evalObj = getEvaluatedValue(sh, r, c);
+      const st = sh.styles[key] || {};
+      const display = formatEvaluatedDisplay(evalObj, st);
+
+      const isActive = r === selAnchor.r && c === selAnchor.c;
+      const inRange = r >= bounds.r1 && r <= bounds.r2 && c >= bounds.c1 && c <= bounds.c2;
+
+      const cls = ['xl-cell'];
+      if (c === 0) cls.push('xl-col-0');
+      if (inRange && isRangeMulti) cls.push('xl-in-range');
+      if (isActive) cls.push('xl-active');
+      if (evalObj.isError) cls.push('xl-err');
+
+      const cssRules = [];
+      if (st.bold) cssRules.push('font-weight:700');
+      if (st.italic) cssRules.push('font-style:italic');
+      if (st.color) cssRules.push(`color:${st.color}`);
+      if (st.bg) cssRules.push(`background-color:${st.bg}`);
+      if (st.border) cssRules.push('box-shadow:inset 0 0 0 1px rgba(100,116,139,0.55)');
+      if (st.align) {
+        cssRules.push(`text-align:${st.align}`);
+      } else if (typeof evalObj.value === 'number') {
+        cssRules.push('text-align:right');
+      }
+
+      const styleAttr = cssRules.length ? ` style="${cssRules.join(';')}"` : '';
+      tr += `<td class="${cls.join(' ')}" data-r="${r}" data-c="${c}"${spanAttrs}${styleAttr}>${global.MicahApp.escapeHtml(display)}</td>`;
+    }
+
+    tr += '</tr>';
+    return tr;
+  }
+
+  function renderGridHeader() {
     const table = $('xl-grid-table');
     const thead = $('xl-grid-head');
-    const tbody = $('xl-grid-body');
-    if (!table || !thead || !tbody) return;
+    if (!table || !thead) return;
 
     const sh = activeSheet();
     const bounds = getSelectionBounds();
-    const { anchors, covered } = buildMergeLookup(sh);
 
     table.classList.toggle('freeze-row1', Boolean(sh.freezeRow1));
     table.classList.toggle('freeze-colA', Boolean(sh.freezeColA));
 
-    // Render Column Headers
     let headHtml = '<tr><th class="xl-corner" data-corner="1">&#9698;</th>';
     for (let c = 0; c < sh.cols; c++) {
       const isColSel = c >= bounds.c1 && c <= bounds.c2;
@@ -611,57 +770,170 @@
     }
     headHtml += '</tr>';
     thead.innerHTML = headHtml;
+  }
 
-    // Render Rows & Cells
-    const rowsHtml = [];
-    for (let r = 0; r < sh.rows; r++) {
-      if (!rowPassesFilter(sh, r)) continue;
-      const isRowSel = r >= bounds.r1 && r <= bounds.r2;
-      let tr = `<tr><th class="xl-row-hdr ${isRowSel ? 'hdr-active' : ''}" data-row-hdr="${r}">${r + 1}</th>`;
+  function expandWindowForVerticalMerges(sh, filtered, startIdx, endIdx, minStart) {
+    if (!sh.merges || sh.merges.length === 0) {
+      return { startIdx, endIdx };
+    }
+    const startRow = filtered[startIdx];
+    const endRow = filtered[endIdx];
+    let nextStartRow = startRow;
+    let nextEndRow = endRow;
 
-      for (let c = 0; c < sh.cols; c++) {
-        const key = styleKey(r, c);
-        if (covered.has(key)) continue;
-
-        const mergeMeta = anchors.get(key);
-        const spanAttrs = mergeMeta
-          ? ` rowspan="${mergeMeta.rowSpan}" colspan="${mergeMeta.colSpan}"`
-          : '';
-
-        const evalObj = getEvaluatedValue(sh, r, c);
-        const st = sh.styles[key] || {};
-        const display = formatEvaluatedDisplay(evalObj, st);
-
-        const isActive = r === selAnchor.r && c === selAnchor.c;
-        const inRange = r >= bounds.r1 && r <= bounds.r2 && c >= bounds.c1 && c <= bounds.c2;
-
-        const cls = ['xl-cell'];
-        if (c === 0) cls.push('xl-col-0');
-        if (inRange && !(bounds.r1 === bounds.r2 && bounds.c1 === bounds.c2)) cls.push('xl-in-range');
-        if (isActive) cls.push('xl-active');
-        if (evalObj.isError) cls.push('xl-err');
-
-        const cssRules = [];
-        if (st.bold) cssRules.push('font-weight:700');
-        if (st.italic) cssRules.push('font-style:italic');
-        if (st.color) cssRules.push(`color:${st.color}`);
-        if (st.bg) cssRules.push(`background-color:${st.bg}`);
-        if (st.align) {
-          cssRules.push(`text-align:${st.align}`);
-        } else if (typeof evalObj.value === 'number') {
-          cssRules.push('text-align:right');
-        }
-
-        const styleAttr = cssRules.length ? ` style="${cssRules.join(';')}"` : '';
-        tr += `<td class="${cls.join(' ')}" data-r="${r}" data-c="${c}"${spanAttrs}${styleAttr}>${global.MicahApp.escapeHtml(display)}</td>`;
+    for (const m of sh.merges) {
+      const r1 = Math.min(m.r1, m.r2);
+      const r2 = Math.max(m.r1, m.r2);
+      if (r1 === r2) continue;
+      if (r1 <= nextEndRow && r2 >= nextStartRow) {
+        if (r1 < nextStartRow) nextStartRow = r1;
+        if (r2 > nextEndRow) nextEndRow = r2;
       }
-
-      tr += '</tr>';
-      rowsHtml.push(tr);
     }
 
-    tbody.innerHTML = rowsHtml.join('');
-    inlineEditing = false;
+    let s = startIdx;
+    let e = endIdx;
+    while (s > minStart && filtered[s] > nextStartRow) s--;
+    while (e < filtered.length - 1 && filtered[e] < nextEndRow) e++;
+    return { startIdx: s, endIdx: e };
+  }
+
+  function renderGridBody(force = true) {
+    const tbody = $('xl-grid-body');
+    if (!tbody) return;
+    if (inlineEditing && !force) return;
+
+    const sh = activeSheet();
+    const filtered = getFilteredRowIndices(sh);
+    const total = filtered.length;
+    const bounds = getSelectionBounds();
+    const { anchors, covered } = buildMergeLookup(sh);
+
+    // Direct render for compact sheets (<= 60 visible rows)
+    if (total <= VIRTUAL_THRESHOLD) {
+      vLastStart = 0;
+      vLastEnd = total - 1;
+      vLastTotal = total;
+      const rowsHtml = new Array(total);
+      for (let i = 0; i < total; i++) {
+        rowsHtml[i] = buildRowHtml(sh, filtered[i], bounds, anchors, covered);
+      }
+      tbody.innerHTML = rowsHtml.join('');
+      if (force) inlineEditing = false;
+      return;
+    }
+
+    // Virtualized 60fps window render for large spreadsheets
+    const host = vScrollHost || (tbody.closest('table') ? tbody.closest('table').parentElement : null);
+    const scrollTop = host ? host.scrollTop : 0;
+    const viewH = (host && host.clientHeight > 0) ? host.clientHeight : 520;
+    const rowH = Math.max(24, vRowHeight);
+
+    const hasFrozenRow0 = Boolean(sh.freezeRow1) && total > 0 && filtered[0] === 0;
+    const minStart = hasFrozenRow0 ? 1 : 0;
+
+    const firstVis = Math.floor(scrollTop / rowH);
+    const visCount = Math.ceil(viewH / rowH);
+
+    let startIdx = Math.max(minStart, firstVis - VIRTUAL_OVERSCAN);
+    let endIdx = Math.min(total - 1, firstVis + visCount + VIRTUAL_OVERSCAN);
+
+    if (startIdx <= endIdx) {
+      const expanded = expandWindowForVerticalMerges(sh, filtered, startIdx, endIdx, minStart);
+      startIdx = expanded.startIdx;
+      endIdx = expanded.endIdx;
+    }
+
+    if (!force && startIdx === vLastStart && endIdx === vLastEnd && total === vLastTotal) {
+      return;
+    }
+
+    vLastStart = startIdx;
+    vLastEnd = endIdx;
+    vLastTotal = total;
+
+    const parts = [];
+    const spanCols = sh.cols + 1;
+
+    // Keep row 0 as first <tr> so CSS .freeze-row1 sticky rule stays intact
+    if (hasFrozenRow0) {
+      parts.push(buildRowHtml(sh, 0, bounds, anchors, covered));
+    }
+
+    const topSpacerCount = Math.max(0, startIdx - minStart);
+    if (topSpacerCount > 0) {
+      const topH = Math.round(topSpacerCount * rowH);
+      parts.push(`<tr class="xl-vspacer" aria-hidden="true"><td colspan="${spanCols}" style="height:${topH}px;padding:0;border:none;background:transparent;"></td></tr>`);
+    }
+
+    for (let i = startIdx; i <= endIdx; i++) {
+      parts.push(buildRowHtml(sh, filtered[i], bounds, anchors, covered));
+    }
+
+    const bottomSpacerCount = Math.max(0, (total - 1) - endIdx);
+    if (bottomSpacerCount > 0) {
+      const botH = Math.round(bottomSpacerCount * rowH);
+      parts.push(`<tr class="xl-vspacer" aria-hidden="true"><td colspan="${spanCols}" style="height:${botH}px;padding:0;border:none;background:transparent;"></td></tr>`);
+    }
+
+    tbody.innerHTML = parts.join('');
+    if (force) inlineEditing = false;
+
+    // Refine row height measurement from real rendered row once
+    const sampleTr = tbody.querySelector('tr[data-row]');
+    if (sampleTr) {
+      const h = sampleTr.getBoundingClientRect().height;
+      if (h >= 22 && h <= 80 && Math.abs(h - vRowHeight) > 1) {
+        vRowHeight = h;
+      }
+    }
+  }
+
+  function renderGrid() {
+    renderGridHeader();
+    renderGridBody(true);
+  }
+
+  function attachVirtualScroll() {
+    detachVirtualScroll();
+    const table = $('xl-grid-table');
+    if (!table || !table.parentElement) return;
+    vScrollHost = table.parentElement;
+
+    vScrollListener = () => {
+      if (inlineEditing || vScrollRaf) return;
+      vScrollRaf = global.requestAnimationFrame(() => {
+        vScrollRaf = 0;
+        renderGridBody(false);
+      });
+    };
+    vScrollHost.addEventListener('scroll', vScrollListener, { passive: true });
+  }
+
+  function detachVirtualScroll() {
+    if (vScrollRaf) {
+      global.cancelAnimationFrame(vScrollRaf);
+      vScrollRaf = 0;
+    }
+    if (vScrollHost && vScrollListener) {
+      vScrollHost.removeEventListener('scroll', vScrollListener);
+    }
+    vScrollHost = null;
+    vScrollListener = null;
+  }
+
+  function scrollToCell(r, c) {
+    const sh = activeSheet();
+    const host = vScrollHost || ($('xl-grid-table') ? $('xl-grid-table').parentElement : null);
+    if (host && sh.rows > VIRTUAL_THRESHOLD) {
+      const targetY = Math.max(0, (r * vRowHeight) - Math.round((host.clientHeight || 400) * 0.35));
+      host.scrollTop = targetY;
+      renderGridBody(true);
+    }
+    const activeTd = rootEl ? rootEl.querySelector(`td[data-r="${r}"][data-c="${c}"]`) : null;
+    if (activeTd && typeof activeTd.scrollIntoView === 'function') {
+      activeTd.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' });
+    }
   }
 
   function renderSheetTabs() {
@@ -678,7 +950,6 @@
     const sh = activeSheet();
     const bounds = getSelectionBounds();
 
-    // Update Address / Range Box
     const refInput = $('xl-cell-ref');
     if (refInput) {
       const isSingle = bounds.r1 === bounds.r2 && bounds.c1 === bounds.c2;
@@ -687,7 +958,6 @@
         : `${cellAddress(bounds.r1, bounds.c1)}:${cellAddress(bounds.r2, bounds.c2)}`;
     }
 
-    // Update Formula Input with raw value/formula of active cell
     const fInput = $('xl-formula-input');
     if (fInput) {
       const raw = (sh.data[selAnchor.r] && sh.data[selAnchor.r][selAnchor.c] !== undefined)
@@ -695,7 +965,6 @@
       fInput.value = raw === null || raw === undefined ? '' : String(raw);
     }
 
-    // Sync Format buttons with active cell style
     const st = sh.styles[styleKey(selAnchor.r, selAnchor.c)] || {};
     if ($('xl-fmt-bold')) $('xl-fmt-bold').classList.toggle('active', Boolean(st.bold));
     if ($('xl-fmt-italic')) $('xl-fmt-italic').classList.toggle('active', Boolean(st.italic));
@@ -704,7 +973,6 @@
       b.classList.toggle('active', (st.align || '') === b.getAttribute('data-xl-align'));
     });
 
-    // Sync Freeze & Filter indicators
     if ($('xl-btn-freeze-row')) $('xl-btn-freeze-row').classList.toggle('active', Boolean(sh.freezeRow1));
     if ($('xl-btn-freeze-col')) $('xl-btn-freeze-col').classList.toggle('active', Boolean(sh.freezeColA));
 
@@ -725,13 +993,18 @@
     if (!statsEl) return;
     const sh = activeSheet();
     const b = getSelectionBounds();
+    const selSize = (b.r2 - b.r1 + 1) * (b.c2 - b.c1 + 1);
 
+    // Cap live stats scan on gigantic selections so clicking a 50,000-row header stays instant
+    const MAX_SCAN = 4000;
+    let scanned = 0;
     let count = 0;
     let numCount = 0;
     let sum = 0;
 
-    for (let r = b.r1; r <= b.r2; r++) {
+    outer: for (let r = b.r1; r <= b.r2; r++) {
       for (let c = b.c1; c <= b.c2; c++) {
+        if (++scanned > MAX_SCAN) break outer;
         const ev = getEvaluatedValue(sh, r, c);
         if (ev.value !== '' && ev.value !== null && ev.value !== undefined) {
           count++;
@@ -743,17 +1016,22 @@
       }
     }
 
-    if (numCount >= 2) {
+    if (selSize > MAX_SCAN) {
+      statsEl.textContent = `${selSize.toLocaleString()} cells • ${sh.rows.toLocaleString()} × ${sh.cols}`;
+    } else if (numCount >= 2) {
       const avg = sum / numCount;
       statsEl.textContent = `SUM: ${Number(sum.toPrecision(8))}  •  AVG: ${Number(avg.toPrecision(6))}  •  COUNT: ${count}`;
     } else if (count > 0) {
-      statsEl.textContent = `COUNT: ${count}`;
+      statsEl.textContent = `COUNT: ${count}  •  ${sh.rows.toLocaleString()} × ${sh.cols}`;
     } else {
-      statsEl.textContent = `${sh.rows} × ${sh.cols}`;
+      statsEl.textContent = `${sh.rows.toLocaleString()} × ${sh.cols}`;
     }
   }
 
   function renderAll() {
+    vLastStart = -1;
+    vLastEnd = -1;
+    vLastTotal = -1;
     renderGrid();
     renderSheetTabs();
     syncToolbarAndFormulaBar();
@@ -804,6 +1082,7 @@
 
     renderGrid();
     syncToolbarAndFormulaBar();
+    if (moveDown) scrollToCell(selAnchor.r, selAnchor.c);
   }
 
   function startInlineCellEdit(tdEl) {
@@ -848,6 +1127,7 @@
       }
       renderGrid();
       syncToolbarAndFormulaBar();
+      if (moveDown) scrollToCell(selAnchor.r, selAnchor.c);
     };
 
     inp.addEventListener('keydown', (e) => {
@@ -878,6 +1158,12 @@
   function updateRangeStyles(mutator) {
     const sh = activeSheet();
     const b = getSelectionBounds();
+    const count = (b.r2 - b.r1 + 1) * (b.c2 - b.c1 + 1);
+    if (count > 25000) {
+      global.MicahApp.toast('Select a smaller range (<= 25,000 cells) to format.', 'info', 2500);
+      return;
+    }
+
     pushUndoSnapshot();
 
     for (let r = b.r1; r <= b.r2; r++) {
@@ -905,7 +1191,6 @@
     const sh = activeSheet();
     const b = getSelectionBounds();
 
-    // Check if selection overlaps an existing merge -> unmerge it
     const existingIdx = (sh.merges || []).findIndex(
       (m) => !(m.r2 < b.r1 || m.r1 > b.r2 || m.c2 < b.c1 || m.c1 > b.c2)
     );
@@ -936,7 +1221,6 @@
     const sh = activeSheet();
     const col = selAnchor.c;
 
-    // Detect last non-empty row so empty trailing rows stay at the bottom
     let lastDataRow = -1;
     for (let r = sh.rows - 1; r >= 0; r--) {
       if (sh.data[r].some((v) => v !== '' && v !== null && v !== undefined)) {
@@ -951,7 +1235,6 @@
 
     pushUndoSnapshot();
 
-    // Preserve Row 1 (index 0) as header row
     const startRow = 1;
     const rowBundle = [];
     for (let r = startRow; r <= lastDataRow; r++) {
@@ -1114,6 +1397,7 @@
     workbook.activeSheetIndex = idx;
     selAnchor = { r: 0, c: 0 };
     selFocus = { r: 0, c: 0 };
+    if (vScrollHost) vScrollHost.scrollTop = 0;
     renderAll();
   }
 
@@ -1129,6 +1413,7 @@
     workbook.activeSheetIndex = workbook.sheets.length - 1;
     selAnchor = { r: 0, c: 0 };
     selFocus = { r: 0, c: 0 };
+    if (vScrollHost) vScrollHost.scrollTop = 0;
     rebuildHyperFormula();
     renderAll();
   }
@@ -1170,6 +1455,7 @@
     workbook.activeSheetIndex = Math.max(0, workbook.activeSheetIndex - 1);
     selAnchor = { r: 0, c: 0 };
     selFocus = { r: 0, c: 0 };
+    if (vScrollHost) vScrollHost.scrollTop = 0;
     rebuildHyperFormula();
     renderAll();
   }
@@ -1239,8 +1525,127 @@
     if (m) m.classList.add('hidden');
   }
   // =========================================================================
-  // Real .XLSX & .CSV Import / Export (SheetJS)
+  // Full .XLSX Style Import / Export (xlsx-js-style) & Large File Reader
   // =========================================================================
+
+  function toXlsxRgb(hex) {
+    if (!hex || typeof hex !== 'string') return '';
+    const s = hex.trim().replace(/^#/, '');
+    if (/^[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
+    if (/^[0-9a-fA-F]{3}$/.test(s)) {
+      return s.split('').map((c) => c + c).join('').toUpperCase();
+    }
+    return '';
+  }
+
+  function fromXlsxColor(colorObj) {
+    if (!colorObj || typeof colorObj !== 'object') return '';
+    let rgb = colorObj.rgb;
+    if (!rgb || typeof rgb !== 'string') return '';
+    rgb = rgb.trim().replace(/^#/, '').toUpperCase();
+    if (rgb === '00000000' || rgb === 'AUTO') return '';
+    if (rgb.length === 8) rgb = rgb.slice(2);
+    if (/^[0-9A-F]{6}$/.test(rgb)) return '#' + rgb;
+    return '';
+  }
+
+  function numFmtToExcelCode(fmt) {
+    switch (fmt) {
+      case 'number': return '#,##0.00';
+      case 'integer': return '#,##0';
+      case 'currency': return '$#,##0.00';
+      case 'etb': return '"ETB "#,##0.00';
+      case 'percent': return '0.00%';
+      default: return '';
+    }
+  }
+
+  function excelCodeToNumFmt(code) {
+    if (!code || typeof code !== 'string') return '';
+    const c = code.trim();
+    if (!c || c.toLowerCase() === 'general' || c === '@') return '';
+    if (c.includes('%')) return 'percent';
+    if (c.toUpperCase().includes('ETB')) return 'etb';
+    if (c.includes('$')) return 'currency';
+    if (c.includes('.0')) return 'number';
+    if (c.includes('#,##0') || c === '0') return 'integer';
+    return '';
+  }
+
+  function buildXlsxStyleObject(st, isNumeric) {
+    if (!st || Object.keys(st).length === 0) return null;
+    const s = {};
+
+    const font = { name: 'Calibri', sz: 11 };
+    let hasFont = false;
+    if (st.bold) { font.bold = true; hasFont = true; }
+    if (st.italic) { font.italic = true; hasFont = true; }
+    const fgRgb = toXlsxRgb(st.color);
+    if (fgRgb) { font.color = { rgb: fgRgb }; hasFont = true; }
+    if (hasFont) s.font = font;
+
+    const bgRgb = toXlsxRgb(st.bg);
+    if (bgRgb) {
+      s.fill = { patternType: 'solid', fgColor: { rgb: bgRgb } };
+    }
+
+    if (st.align || isNumeric) {
+      s.alignment = {
+        horizontal: st.align || (isNumeric ? 'right' : 'left'),
+        vertical: 'center'
+      };
+    }
+
+    if (st.border) {
+      const thin = { style: 'thin', color: { rgb: '94A3B8' } };
+      s.border = { top: thin, bottom: thin, left: thin, right: thin };
+    }
+
+    const fmtCode = numFmtToExcelCode(st.numFmt);
+    if (fmtCode) {
+      s.numFmt = fmtCode;
+    }
+
+    return Object.keys(s).length > 0 ? s : null;
+  }
+
+  function extractCellStyleFromXlsx(cell) {
+    const st = {};
+    const s = cell.s;
+
+    if (s && typeof s === 'object') {
+      if (s.font) {
+        if (s.font.bold) st.bold = true;
+        if (s.font.italic) st.italic = true;
+        const txtClr = fromXlsxColor(s.font.color);
+        if (txtClr) st.color = txtClr;
+      }
+      if (s.fill && s.fill.patternType && s.fill.patternType !== 'none') {
+        const bgClr = fromXlsxColor(s.fill.fgColor) || fromXlsxColor(s.fill.bgColor);
+        if (bgClr) st.bg = bgClr;
+      }
+      if (s.alignment && s.alignment.horizontal) {
+        const h = String(s.alignment.horizontal).toLowerCase();
+        if (h === 'left' || h === 'center' || h === 'right') {
+          st.align = h;
+        }
+      }
+      if (s.border && (s.border.top || s.border.bottom || s.border.left || s.border.right)) {
+        st.border = true;
+      }
+      if (s.numFmt) {
+        const mapped = excelCodeToNumFmt(s.numFmt);
+        if (mapped) st.numFmt = mapped;
+      }
+    }
+
+    if (!st.numFmt && cell.z) {
+      const mapped = excelCodeToNumFmt(cell.z);
+      if (mapped) st.numFmt = mapped;
+    }
+
+    return Object.keys(st).length > 0 ? st : null;
+  }
 
   function sheetModelToSheetJS(sh) {
     const XLSX = global.XLSX;
@@ -1248,24 +1653,36 @@
 
     let maxR = 0;
     let maxC = 0;
+    const colMaxLens = new Array(sh.cols).fill(10);
 
     for (let r = 0; r < sh.rows; r++) {
+      const row = sh.data[r];
       for (let c = 0; c < sh.cols; c++) {
-        const raw = sh.data[r][c];
-        if (raw === '' || raw === null || raw === undefined) continue;
-        maxR = Math.max(maxR, r);
-        maxC = Math.max(maxC, c);
+        const raw = row ? row[c] : '';
+        const st = sh.styles[styleKey(r, c)];
+        const hasVal = raw !== '' && raw !== null && raw !== undefined;
+        const hasStyle = Boolean(st && Object.keys(st).length > 0);
+        if (!hasVal && !hasStyle) continue;
+
+        if (r > maxR) maxR = r;
+        if (c > maxC) maxC = c;
 
         const addr = XLSX.utils.encode_cell({ r, c });
-        if (typeof raw === 'string' && raw.trim().startsWith('=')) {
+        let cellObj;
+        let isNumeric = false;
+
+        if (!hasVal) {
+          cellObj = { t: 's', v: '' };
+        } else if (typeof raw === 'string' && raw.trim().startsWith('=')) {
           const ev = getEvaluatedValue(sh, r, c);
-          const cellObj = { f: raw.trim().slice(1) };
+          cellObj = { f: raw.trim().slice(1) };
           if (ev.isError) {
             cellObj.t = 'e';
             cellObj.w = ev.value;
           } else if (typeof ev.value === 'number' && Number.isFinite(ev.value)) {
             cellObj.t = 'n';
             cellObj.v = ev.value;
+            isNumeric = true;
           } else if (typeof ev.value === 'boolean') {
             cellObj.t = 'b';
             cellObj.v = ev.value;
@@ -1273,18 +1690,41 @@
             cellObj.t = 's';
             cellObj.v = String(ev.value || '');
           }
-          ws[addr] = cellObj;
         } else if (typeof raw === 'number' && Number.isFinite(raw)) {
-          ws[addr] = { t: 'n', v: raw };
+          cellObj = { t: 'n', v: raw };
+          isNumeric = true;
         } else if (typeof raw === 'boolean') {
-          ws[addr] = { t: 'b', v: raw };
+          cellObj = { t: 'b', v: raw };
         } else {
-          ws[addr] = { t: 's', v: String(raw) };
+          cellObj = { t: 's', v: String(raw) };
         }
+
+        if (hasStyle) {
+          const fmtCode = numFmtToExcelCode(st.numFmt);
+          if (fmtCode) cellObj.z = fmtCode;
+          const sObj = buildXlsxStyleObject(st, isNumeric);
+          if (sObj) cellObj.s = sObj;
+        }
+
+        if (r < 250 && cellObj.v !== undefined) {
+          const len = String(cellObj.v).length + 3;
+          if (len > colMaxLens[c]) colMaxLens[c] = Math.min(42, len);
+        }
+
+        ws[addr] = cellObj;
       }
     }
 
     ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: maxR, c: maxC } });
+
+    const colsMeta = [];
+    for (let c = 0; c <= maxC; c++) {
+      const savedW = sh.colWidths && sh.colWidths[c];
+      colsMeta.push({ wch: savedW || colMaxLens[c] || 12 });
+    }
+    if (colsMeta.length > 0) {
+      ws['!cols'] = colsMeta;
+    }
 
     if (sh.merges && sh.merges.length > 0) {
       ws['!merges'] = sh.merges.map((m) => ({
@@ -1306,7 +1746,7 @@
       XLSX.utils.book_append_sheet(wb, ws, sh.name.slice(0, 31));
     }
 
-    const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array', cellStyles: true });
     return new Uint8Array(out);
   }
 
@@ -1317,17 +1757,26 @@
       return;
     }
 
-    global.MicahApp.showLoading('Opening spreadsheet...', fileMeta.name || '', 15);
+    global.MicahApp.showLoading('Opening spreadsheet...', fileMeta.name || '', 12);
     try {
       const { meta, bytes } = await global.MicahBridge.file.readFileBytes(fileMeta.uri, (pct) => {
-        global.MicahApp.updateLoading(`Reading ${fileMeta.name || 'file'}...`, pct);
+        global.MicahApp.updateLoading(`Reading ${fileMeta.name || 'file'}...`, Math.round(pct * 0.55));
       });
 
-      global.MicahApp.updateLoading('Parsing sheets & formulas...', 85);
-      const wb = global.XLSX.read(bytes, { type: 'array', cellFormula: true, cellNF: true });
-      const loadedSheets = [];
+      global.MicahApp.updateLoading('Parsing sheets, styles & formulas...', 62);
+      await yieldFrame();
 
-      for (const sheetName of wb.SheetNames) {
+      const wb = global.XLSX.read(bytes, {
+        type: 'array',
+        cellFormula: true,
+        cellNF: true,
+        cellStyles: true
+      });
+      const loadedSheets = [];
+      const totalSheets = wb.SheetNames.length || 1;
+
+      for (let sIdx = 0; sIdx < wb.SheetNames.length; sIdx++) {
+        const sheetName = wb.SheetNames[sIdx];
         const ws = wb.Sheets[sheetName];
         const ref = ws['!ref'];
         let rows = DEFAULT_ROWS;
@@ -1340,8 +1789,18 @@
         }
 
         const model = createSheetModel(sheetName, rows, cols);
+
+        if (Array.isArray(ws['!cols'])) {
+          ws['!cols'].forEach((colInfo, cIdx) => {
+            if (colInfo && colInfo.wch) {
+              model.colWidths[cIdx] = colInfo.wch;
+            }
+          });
+        }
+
         if (ref) {
           const decoded = global.XLSX.utils.decode_range(ref);
+          const totalRows = Math.max(1, decoded.e.r - decoded.s.r + 1);
           for (let r = decoded.s.r; r <= decoded.e.r; r++) {
             for (let c = decoded.s.c; c <= decoded.e.c; c++) {
               const addr = global.XLSX.utils.encode_cell({ r, c });
@@ -1352,6 +1811,15 @@
               } else if (cell.v !== undefined && cell.v !== null) {
                 model.data[r][c] = cell.v;
               }
+              const parsedStyle = extractCellStyleFromXlsx(cell);
+              if (parsedStyle) {
+                model.styles[styleKey(r, c)] = parsedStyle;
+              }
+            }
+            if ((r - decoded.s.r) > 0 && ((r - decoded.s.r) % 1500 === 0)) {
+              const pct = 62 + Math.round((((sIdx + ((r - decoded.s.r) / totalRows)) / totalSheets) * 30));
+              global.MicahApp.updateLoading(`Loading ${sheetName} (${r.toLocaleString()} rows)...`, pct);
+              await yieldFrame();
             }
           }
         }
@@ -1385,12 +1853,20 @@
       undoStack = [];
       redoStack = [];
       isDirty = false;
+      if (vScrollHost) vScrollHost.scrollTop = 0;
 
+      global.MicahApp.updateLoading('Initializing formula engine...', 94);
+      await yieldFrame();
       rebuildHyperFormula();
       renderAll();
+
       setAutosaveBadge('Opened', 'var(--neon-lime)');
       global.MicahApp.hideLoading();
-      global.MicahApp.toast(`Opened ${meta.name || fileMeta.name} (${loadedSheets.length} sheet(s))`, 'success');
+      const firstRows = loadedSheets[0].rows.toLocaleString();
+      global.MicahApp.toast(
+        `Opened ${meta.name || fileMeta.name} (${loadedSheets.length} sheet(s), ${firstRows} rows)`,
+        'success'
+      );
     } catch (err) {
       global.MicahApp.hideLoading();
       console.error('Spreadsheet open failed:', err);
@@ -1432,7 +1908,8 @@
         finalName = created.name || desiredName;
       }
 
-      global.MicahApp.showLoading('Saving .XLSX...', finalName, 30);
+      global.MicahApp.showLoading('Saving .XLSX with styles...', finalName, 30);
+      await yieldFrame();
       const xlsxBytes = buildXlsxBytes();
       const saved = await global.MicahBridge.file.writeFileBytes(xlsxBytes, {
         targetUri,
@@ -1490,6 +1967,7 @@
     const mimeXlsx = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     try {
       global.MicahApp.showLoading('Building .XLSX for Share...', fileName);
+      await yieldFrame();
       const bytes = buildXlsxBytes();
       await global.MicahBridge.file.shareBytes(bytes, { fileName, mimeType: mimeXlsx });
       global.MicahApp.hideLoading();
@@ -1521,6 +1999,7 @@
     currentFileUri = '';
     currentFileExt = 'xlsx';
     currentCanWrite = false;
+    if (vScrollHost) vScrollHost.scrollTop = 0;
     applyTemplate('blank');
     renderAll();
     setAutosaveBadge('New', 'var(--electric-cyan)');
@@ -1657,6 +2136,7 @@
       const q = e.target.value || '';
       sh.filterQuery = q;
       sh.filterCol = q ? selAnchor.c : -1;
+      if (vScrollHost) vScrollHost.scrollTop = 0;
       renderGrid();
       syncToolbarAndFormulaBar();
     });
@@ -1665,6 +2145,7 @@
       sh.filterQuery = '';
       sh.filterCol = -1;
       $('xl-filter-input').value = '';
+      if (vScrollHost) vScrollHost.scrollTop = 0;
       renderGrid();
       syncToolbarAndFormulaBar();
     });
@@ -1707,11 +2188,7 @@
       selFocus = { r: range.r2, c: range.c2 };
       renderGrid();
       syncToolbarAndFormulaBar();
-
-      const activeTd = rootEl.querySelector(`td[data-r="${range.r1}"][data-c="${range.c1}"]`);
-      if (activeTd && typeof activeTd.scrollIntoView === 'function') {
-        activeTd.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
-      }
+      scrollToCell(range.r1, range.c1);
     });
 
     $('xl-formula-input').addEventListener('keydown', (e) => {
@@ -1792,18 +2269,6 @@
         syncToolbarAndFormulaBar();
         return;
       }
-
-            const colHdr = e.target.closest('th[data-col-hdr]');
-      if (colHdr) {
-        const sh = activeSheet();
-        const c = Number(colHdr.getAttribute('data-col-hdr'));
-        selAnchor = { r: 0, c };
-        selFocus = { r: sh.rows - 1, c };
-        renderGrid();
-        syncToolbarAndFormulaBar();
-        return;
-      }
-
       const rowHdr = e.target.closest('th[data-row-hdr]');
       if (rowHdr) {
         const sh = activeSheet();
@@ -1877,6 +2342,7 @@
       }
 
       wireUIEvents();
+      attachVirtualScroll();
 
       if (options.openFile) {
         applyTemplate('blank');
@@ -1896,8 +2362,8 @@
         renderAll();
       }
     },
-
     async unmount() {
+      detachVirtualScroll();
       if (autosaveTimer) {
         clearTimeout(autosaveTimer);
         autosaveTimer = null;
