@@ -35,6 +35,7 @@ jobs:
             "$VENDOR_DIR/docx" \
             "$VENDOR_DIR/docx-preview" \
             "$VENDOR_DIR/jszip" \
+            "$VENDOR_DIR/pdf-lib" \
             "$VENDOR_DIR/sheetjs" \
             "$VENDOR_DIR/hyperformula" \
             "$VENDOR_DIR/fabric" \
@@ -109,6 +110,11 @@ jobs:
             "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" \
             "$VENDOR_DIR/jszip/jszip.min.js"
 
+          # PDF Pro Engine (Merge, Split, Annotate & E-Signature)
+          download_and_verify \
+            "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js" \
+            "$VENDOR_DIR/pdf-lib/pdf-lib.min.js"
+
           # Excel / XLSX Engines (xlsx-js-style for full cell formatting import/export)
           download_and_verify \
             "https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js" \
@@ -137,8 +143,6 @@ jobs:
             "$FONT_DIR/NotoSansEthiopic-Bold.ttf"
 
           # Metric-Compatible Offline English Office Fonts
-          # Tinos -> Times New Roman | Carlito -> Calibri | Arimo -> Arial
-          # Caladea -> Cambria | Gelasio -> Georgia | Courier Prime -> Courier New
           download_optional_font \
             "https://cdn.jsdelivr.net/npm/@fontsource/tinos/files/tinos-latin-400-normal.woff2" \
             "$FONT_DIR/Tinos-Regular.woff2"
