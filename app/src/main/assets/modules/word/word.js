@@ -1,8 +1,8 @@
 /**
  * MICAH Office Next — Word / DOCX Studio Module
- * Powered by Quill 2.0.2 (rich editing + native tables), Mammoth.js (.docx import),
- * built-in pure-JS offline .doc (Word 97-2003 / RTF / HTML) recovery reader,
- * and docx.js (real OOXML .docx generation with styles, tables, images & page layout).
+ * Powered by docx-preview (Exact Original .DOCX Layout View), Quill 2.0.2 (rich editing + tables),
+ * Mammoth.js (.docx edit import), pure-JS offline .doc/RTF reader, docx.js (.docx export),
+ * and bundled offline Office fonts (Times New Roman, Calibri, Arial, Cambria, Georgia, Courier New + Ethiopic).
  */
 (function (global) {
   'use strict';
@@ -44,7 +44,11 @@
         'word.actSaveAsDocx': 'Save As .DOCX',
         'word.actExportPdf': 'Export / Print PDF',
         'word.actExportTxt': 'Export .TXT',
-        'word.actShareDocx': 'Share as .DOCX'
+        'word.actShareDocx': 'Share as .DOCX',
+        'word.exactBannerLabel': 'Exact Layout View (Original .DOCX)',
+        'word.editBannerLabel': 'Edit Mode',
+        'word.btnSwitchEdit': 'Edit Document',
+        'word.btnSwitchExact': 'Original Layout'
       },
       {
         'word.fileMenu': 'ፋይል',
@@ -80,12 +84,32 @@
         'word.actSaveAsDocx': 'እንደ .DOCX አስቀምጥ',
         'word.actExportPdf': 'ወደ PDF ላክ / ፕሪንት',
         'word.actExportTxt': 'እንደ .TXT አስቀምጥ',
-        'word.actShareDocx': 'እንደ .DOCX አጋራ'
+        'word.actShareDocx': 'እንደ .DOCX አጋራ',
+        'word.exactBannerLabel': 'ትክክለኛ የሰነድ ቅርጽ (Original .DOCX)',
+        'word.editBannerLabel': 'የአርትዖት ሁኔታ (Edit Mode)',
+        'word.btnSwitchEdit': 'አርትዕ (Edit)',
+        'word.btnSwitchExact': 'ዋና ቅርጽ (Layout)'
       }
     );
   }
 
+  const OFFICE_FONT_OPTIONS = [
+    { value: 'ethiopic', label: 'Noto Ethiopic (አማርኛ)', docxName: 'Noto Sans Ethiopic' },
+    { value: 'times-new-roman', label: 'Times New Roman', docxName: 'Times New Roman' },
+    { value: 'calibri', label: 'Calibri', docxName: 'Calibri' },
+    { value: 'arial', label: 'Arial', docxName: 'Arial' },
+    { value: 'cambria', label: 'Cambria', docxName: 'Cambria' },
+    { value: 'georgia', label: 'Georgia', docxName: 'Georgia' },
+    { value: 'courier-new', label: 'Courier New', docxName: 'Courier New' },
+    { value: 'sans-serif', label: 'Sans Serif', docxName: 'Calibri' },
+    { value: 'serif', label: 'Serif', docxName: 'Georgia' },
+    { value: 'monospace', label: 'Monospace', docxName: 'Courier New' }
+  ];
+
   let quillRegistered = false;
+  let docxPreviewEngine = null;
+  let docxPreviewLoadPromise = null;
+
   let rootEl = null;
   let quill = null;
   let lastSelection = { index: 0, length: 0 };
@@ -96,6 +120,12 @@
   let draftId = 'word_active';
   let isDirty = false;
   let autosaveTimer = null;
+
+  // Exact Layout (.DOCX) View State
+  let rawDocxBytes = null;
+  let isExactDocxMode = false;
+  let editContentLoaded = true;
+  let exactBaseScale = 1.0;
 
   // Layout & View State
   let layoutState = {
@@ -115,17 +145,207 @@
 
   const $ = (id) => (rootEl ? rootEl.querySelector(`#${id}`) : null);
 
+  function t(key, fallback) {
+    if (global.MicahI18n && typeof global.MicahI18n.t === 'function') {
+      const v = global.MicahI18n.t(key);
+      if (v && v !== key) return v;
+    }
+    return fallback;
+  }
+
   function yieldFrame() {
     return new Promise((resolve) => setTimeout(resolve, 0));
   }
 
+  function resolveAssetUrl(relPath) {
+    try {
+      return new URL(relPath, global.location.href).href;
+    } catch (_) {
+      return relPath;
+    }
+  }
+
+  // =========================================================================
+  // Offline Office Fonts (@font-face) & Exact Layout CSS Injection
+  // =========================================================================
+
+  function injectOfficeFontsAndExactCssOnce() {
+    if (document.getElementById('micah-word-office-fonts-css')) return;
+    const f = (file) => resolveAssetUrl(`fonts/${file}`);
+    const style = document.createElement('style');
+    style.id = 'micah-word-office-fonts-css';
+    style.textContent = `
+      @font-face { font-family: 'Times New Roman'; src: url('${f('Tinos-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+      @font-face { font-family: 'Times New Roman'; src: url('${f('Tinos-Bold.woff2')}') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
+      @font-face { font-family: 'Tinos'; src: url('${f('Tinos-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+      @font-face { font-family: 'Tinos'; src: url('${f('Tinos-Bold.woff2')}') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
+
+      @font-face { font-family: 'Calibri'; src: url('${f('Carlito-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+      @font-face { font-family: 'Calibri'; src: url('${f('Carlito-Bold.woff2')}') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
+      @font-face { font-family: 'Carlito'; src: url('${f('Carlito-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+
+      @font-face { font-family: 'Arial'; src: url('${f('Arimo-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+      @font-face { font-family: 'Arial'; src: url('${f('Arimo-Bold.woff2')}') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
+      @font-face { font-family: 'Helvetica'; src: url('${f('Arimo-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+
+      @font-face { font-family: 'Cambria'; src: url('${f('Caladea-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+      @font-face { font-family: 'Cambria'; src: url('${f('Caladea-Bold.woff2')}') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
+
+      @font-face { font-family: 'Georgia'; src: url('${f('Gelasio-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+      @font-face { font-family: 'Georgia'; src: url('${f('Gelasio-Bold.woff2')}') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
+
+      @font-face { font-family: 'Courier New'; src: url('${f('CourierPrime-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+      @font-face { font-family: 'Courier New'; src: url('${f('CourierPrime-Bold.woff2')}') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
+
+      .ql-font-ethiopic { font-family: 'Noto Sans Ethiopic', sans-serif !important; }
+      .ql-font-times-new-roman { font-family: 'Times New Roman', 'Tinos', 'Noto Sans Ethiopic', serif !important; }
+      .ql-font-calibri { font-family: 'Calibri', 'Carlito', 'Noto Sans Ethiopic', sans-serif !important; }
+      .ql-font-arial { font-family: 'Arial', 'Noto Sans Ethiopic', sans-serif !important; }
+      .ql-font-cambria { font-family: 'Cambria', 'Noto Sans Ethiopic', serif !important; }
+      .ql-font-georgia { font-family: 'Georgia', 'Noto Sans Ethiopic', serif !important; }
+      .ql-font-courier-new { font-family: 'Courier New', 'Noto Sans Ethiopic', monospace !important; }
+      .ql-font-sans-serif { font-family: 'Calibri', 'Arial', 'Noto Sans Ethiopic', sans-serif !important; }
+      .ql-font-serif { font-family: 'Times New Roman', 'Georgia', 'Noto Sans Ethiopic', serif !important; }
+      .ql-font-monospace { font-family: 'Courier New', 'Noto Sans Ethiopic', monospace !important; }
+
+      .word-exact-banner {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 7px 12px; background: #0C2144; border-bottom: 1px solid rgba(0, 200, 240, 0.3);
+        color: #F5FAFF; font-size: 12px; flex-shrink: 0;
+      }
+      .word-exact-banner.hidden { display: none !important; }
+      .word-exact-badge {
+        display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #00C8F0;
+      }
+      .word-exact-toggle-btn {
+        border: 1px solid #96FF00; background: rgba(150, 255, 0, 0.14); color: #96FF00;
+        border-radius: 8px; padding: 5px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+        white-space: nowrap;
+      }
+      .word-exact-toggle-btn.secondary {
+        border-color: #00C8F0; background: rgba(0, 200, 240, 0.14); color: #00C8F0;
+      }
+      .word-exact-wrap {
+        width: 100%; min-height: 100%; padding: 10px 6px 28px 6px; box-sizing: border-box;
+        display: flex; flex-direction: column; align-items: center;
+      }
+      .word-exact-wrap.hidden { display: none !important; }
+      .word-exact-host {
+        width: auto; max-width: none; transform-origin: top center;
+      }
+      .word-exact-host .docx-wrapper {
+        background: transparent !important; padding: 0 !important;
+        display: flex !important; flex-direction: column !important; align-items: center !important;
+        gap: 14px !important;
+      }
+      .word-exact-host .docx-wrapper > section.docx {
+        box-shadow: 0 6px 22px rgba(0, 0, 0, 0.42) !important;
+        margin-bottom: 0 !important;
+      }
+      .word-exact-wrap.dark-paper .word-exact-host .docx-wrapper > section.docx {
+        filter: invert(0.9) hue-rotate(180deg);
+      }
+      @media print {
+        .word-exact-banner { display: none !important; }
+        .word-exact-host { zoom: 1 !important; }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function populateFontDropdown() {
+    const sel = $('word-fmt-font');
+    if (!sel) return;
+    sel.innerHTML = OFFICE_FONT_OPTIONS.map((opt) =>
+      `<option value="${opt.value}">${opt.label}</option>`
+    ).join('');
+  }
+
+  function injectExactViewContainers() {
+    const viewport = $('word-viewport');
+    if (!viewport) return;
+
+    if (!$('word-exact-banner') && viewport.parentElement) {
+      const banner = document.createElement('div');
+      banner.id = 'word-exact-banner';
+      banner.className = 'word-exact-banner hidden';
+      banner.innerHTML = `
+        <span id="word-exact-banner-text" class="word-exact-badge"></span>
+        <button id="word-exact-toggle-btn" class="word-exact-toggle-btn" type="button"></button>
+      `;
+      viewport.parentElement.insertBefore(banner, viewport);
+    }
+
+    if (!$('word-exact-wrap')) {
+      const wrap = document.createElement('div');
+      wrap.id = 'word-exact-wrap';
+      wrap.className = 'word-exact-wrap hidden';
+      wrap.innerHTML = `
+        <div id="word-exact-styles"></div>
+        <div id="word-exact-host" class="word-exact-host"></div>
+      `;
+      viewport.appendChild(wrap);
+    }
+  }
+
+  function loadScriptOnce(relPath) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = resolveAssetUrl(relPath);
+      script.async = false;
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error(`Failed to load ${relPath}`));
+      document.head.appendChild(script);
+    });
+  }
+
+  /**
+   * Loads JSZip + docx-preview offline while preserving window.docx (docx.js writer).
+   */
+  async function ensureDocxPreviewEngine() {
+    if (docxPreviewEngine && typeof docxPreviewEngine.renderAsync === 'function') {
+      return docxPreviewEngine;
+    }
+    if (docxPreviewLoadPromise) {
+      return await docxPreviewLoadPromise;
+    }
+
+    docxPreviewLoadPromise = (async () => {
+      if (!global.JSZip) {
+        await loadScriptOnce('vendor/jszip/jszip.min.js');
+      }
+      const savedWriter = global.docx;
+      try {
+        await loadScriptOnce('vendor/docx-preview/docx-preview.min.js');
+        if (global.docx && typeof global.docx.renderAsync === 'function') {
+          docxPreviewEngine = global.docx;
+        }
+      } finally {
+        // Restore docx.js writer on window.docx so .DOCX export never collides
+        if (savedWriter && savedWriter.Document && savedWriter.Packer) {
+          global.docx = savedWriter;
+        }
+      }
+      if (!docxPreviewEngine || typeof docxPreviewEngine.renderAsync !== 'function') {
+        throw new Error('docx-preview renderer unavailable');
+      }
+      return docxPreviewEngine;
+    })();
+
+    try {
+      return await docxPreviewLoadPromise;
+    } catch (err) {
+      docxPreviewLoadPromise = null;
+      throw err;
+    }
+  }
   function registerQuillExtensionsOnce() {
     if (quillRegistered || !global.Quill) return;
     const Quill = global.Quill;
 
-    // Register custom font whitelist with offline NotoSansEthiopic
+    // Register Ethiopic + 6 bundled offline English Office fonts
     const Font = Quill.import('formats/font');
-    Font.whitelist = ['ethiopic', 'sans-serif', 'serif', 'monospace'];
+    Font.whitelist = OFFICE_FONT_OPTIONS.map((o) => o.value);
     Quill.register(Font, true);
 
     // Register inline pixel font sizes
@@ -169,21 +389,29 @@
   }
 
   function updateStatusBar() {
-    if (!quill) return;
-    const text = quill.getText().trim();
-    const words = text ? text.split(/\s+/).length : 0;
-    const chars = text.length;
-
     const countsEl = $('word-stat-counts');
     if (countsEl) {
+      let text = '';
+      if (isExactDocxMode) {
+        const host = $('word-exact-host');
+        text = host ? (host.innerText || '').trim() : '';
+      } else if (quill) {
+        text = quill.getText().trim();
+      }
+      const words = text ? text.split(/\s+/).length : 0;
+      const chars = text.length;
       countsEl.textContent = `${words} words • ${chars} chars`;
     }
 
     const pageEl = $('word-stat-pageinfo');
     if (pageEl) {
-      const sz = layoutState.size.toUpperCase();
-      const ori = layoutState.orient === 'landscape' ? 'Landscape' : 'Portrait';
-      pageEl.textContent = `${sz} • ${ori} • ${Math.round(viewZoom * 100)}%`;
+      if (isExactDocxMode) {
+        pageEl.textContent = `EXACT DOCX • ${Math.round(viewZoom * 100)}%`;
+      } else {
+        const sz = layoutState.size.toUpperCase();
+        const ori = layoutState.orient === 'landscape' ? 'Landscape' : 'Portrait';
+        pageEl.textContent = `${sz} • ${ori} • ${Math.round(viewZoom * 100)}%`;
+      }
     }
   }
 
@@ -197,7 +425,7 @@
   }
 
   async function persistDraftNow() {
-    if (!quill) return;
+    if (!quill || (isExactDocxMode && !isDirty)) return;
     const titleEl = $('word-doc-title');
     const payload = {
       title: titleEl ? titleEl.value : 'Untitled.docx',
@@ -217,11 +445,188 @@
   }
 
   // =========================================================================
+  // Exact Original .DOCX Layout Renderer & Seamless Mode Switching
+  // =========================================================================
+
+  function clearExactDocxState() {
+    rawDocxBytes = null;
+    isExactDocxMode = false;
+    editContentLoaded = true;
+    exactBaseScale = 1.0;
+
+    const exactWrap = $('word-exact-wrap');
+    const exactHost = $('word-exact-host');
+    const exactStyles = $('word-exact-styles');
+    const banner = $('word-exact-banner');
+    const paperZoom = $('word-paper-zoom');
+
+    if (exactHost) exactHost.innerHTML = '';
+    if (exactStyles) exactStyles.innerHTML = '';
+    if (exactWrap) exactWrap.classList.add('hidden');
+    if (banner) banner.classList.add('hidden');
+    if (paperZoom) paperZoom.classList.remove('hidden');
+  }
+
+  function updateExactBannerUI() {
+    const banner = $('word-exact-banner');
+    const label = $('word-exact-banner-text');
+    const btn = $('word-exact-toggle-btn');
+    if (!banner || !label || !btn) return;
+
+    if (!rawDocxBytes) {
+      banner.classList.add('hidden');
+      return;
+    }
+
+    banner.classList.remove('hidden');
+    if (isExactDocxMode) {
+      label.textContent = t('word.exactBannerLabel', 'Exact Layout View (Original .DOCX)');
+      btn.textContent = `✎ ${t('word.btnSwitchEdit', 'Edit Document')}`;
+      btn.classList.remove('secondary');
+    } else {
+      label.textContent = t('word.editBannerLabel', 'Edit Mode');
+      btn.textContent = `👁 ${t('word.btnSwitchExact', 'Original Layout')}`;
+      btn.classList.add('secondary');
+    }
+  }
+
+  function computeAndApplyExactZoom() {
+    const viewport = $('word-viewport');
+    const host = $('word-exact-host');
+    if (!viewport || !host) return;
+
+    const firstSection = host.querySelector('section.docx');
+    const availW = Math.max(260, viewport.clientWidth - 20);
+    if (firstSection) {
+      const prevZoom = host.style.zoom;
+      host.style.zoom = '1';
+      const pageW = firstSection.offsetWidth || 794;
+      host.style.zoom = prevZoom;
+      exactBaseScale = pageW > availW ? (availW / pageW) : 1.0;
+    } else {
+      exactBaseScale = 1.0;
+    }
+
+    const effective = Math.max(0.3, Math.min(2.4, exactBaseScale * viewZoom));
+    host.style.zoom = String(effective);
+  }
+
+  async function renderExactDocxLayout(bytes) {
+    const engine = await ensureDocxPreviewEngine();
+    const exactWrap = $('word-exact-wrap');
+    const exactHost = $('word-exact-host');
+    const exactStyles = $('word-exact-styles');
+    const paperZoom = $('word-paper-zoom');
+    if (!exactWrap || !exactHost) {
+      throw new Error('Exact layout viewport unavailable');
+    }
+
+    exactHost.innerHTML = '';
+    if (exactStyles) exactStyles.innerHTML = '';
+
+    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    await engine.renderAsync(ab, exactHost, exactStyles || exactHost, {
+      className: 'docx',
+      inWrapper: true,
+      ignoreWidth: false,
+      ignoreHeight: false,
+      ignoreFonts: false,
+      breakPages: true,
+      useBase64URL: true,
+      renderHeaders: true,
+      renderFooters: true,
+      renderFootnotes: true,
+      renderEndnotes: true,
+      experimental: false
+    });
+
+    isExactDocxMode = true;
+    viewZoom = 1.0;
+    if ($('word-view-zoom-label')) $('word-view-zoom-label').textContent = '100%';
+    if (paperZoom) paperZoom.classList.add('hidden');
+    exactWrap.classList.remove('hidden');
+    exactWrap.classList.toggle('dark-paper', isDarkPaper);
+
+    computeAndApplyExactZoom();
+    updateExactBannerUI();
+    updateStatusBar();
+  }
+
+  async function loadDocxIntoQuillForEdit() {
+    if (editContentLoaded || !rawDocxBytes) return;
+    if (!global.mammoth) {
+      throw new Error('Mammoth.js DOCX editor importer is unavailable');
+    }
+    global.MicahApp.showLoading('Preparing Edit Mode...', 'Converting DOCX structure', 45);
+    await yieldFrame();
+    try {
+      const ab = rawDocxBytes.buffer.slice(rawDocxBytes.byteOffset, rawDocxBytes.byteOffset + rawDocxBytes.byteLength);
+      const result = await global.mammoth.convertToHtml(
+        { arrayBuffer: ab },
+        {
+          includeDefaultStyleMap: true,
+          styleMap: [
+            "p[style-name='Title'] => h1:fresh",
+            "p[style-name='Subtitle'] => h2:fresh",
+            "p[style-name='Heading 1'] => h1:fresh",
+            "p[style-name='Heading 2'] => h2:fresh",
+            "p[style-name='Heading 3'] => h3:fresh",
+            'u => u',
+            'strike => s'
+          ]
+        }
+      );
+      quill.setContents([]);
+      quill.clipboard.dangerouslyPasteHTML(result.value || '<p></p>');
+      quill.history.clear();
+      editContentLoaded = true;
+      global.MicahApp.hideLoading();
+    } catch (err) {
+      global.MicahApp.hideLoading();
+      throw err;
+    }
+  }
+
+  async function enterEditModeFromExact() {
+    if (!isExactDocxMode) return;
+    try {
+      await loadDocxIntoQuillForEdit();
+      isExactDocxMode = false;
+      const exactWrap = $('word-exact-wrap');
+      const paperZoom = $('word-paper-zoom');
+      if (exactWrap) exactWrap.classList.add('hidden');
+      if (paperZoom) paperZoom.classList.remove('hidden');
+      applyViewZoom(1.0);
+      updateExactBannerUI();
+      updateStatusBar();
+      global.MicahApp.toast('Switched to Edit Mode', 'info', 1600);
+    } catch (err) {
+      console.error('Switch to Edit Mode failed:', err);
+      global.MicahApp.toast(err.message || 'Unable to switch to Edit Mode', 'error');
+    }
+  }
+
+  function showExactDocxMode() {
+    if (!rawDocxBytes || isExactDocxMode) return;
+    isExactDocxMode = true;
+    const exactWrap = $('word-exact-wrap');
+    const paperZoom = $('word-paper-zoom');
+    if (paperZoom) paperZoom.classList.add('hidden');
+    if (exactWrap) exactWrap.classList.remove('hidden');
+    viewZoom = 1.0;
+    if ($('word-view-zoom-label')) $('word-view-zoom-label').textContent = '100%';
+    computeAndApplyExactZoom();
+    updateExactBannerUI();
+    updateStatusBar();
+  }
+
+  // =========================================================================
   // Built-In Pro Document Templates
   // =========================================================================
 
   function applyTemplate(templateId) {
     if (!quill) return;
+    clearExactDocxState();
     const titleEl = $('word-doc-title');
 
     if (templateId === 'resume_cv') {
@@ -303,6 +708,10 @@
 
   function restoreFocusAndApply(fn) {
     if (!quill) return;
+    if (isExactDocxMode) {
+      enterEditModeFromExact();
+      return;
+    }
     const sel = getSafeSelection();
     quill.focus();
     quill.setSelection(sel.index, sel.length, 'silent');
@@ -311,7 +720,7 @@
   }
 
   function syncToolbarState() {
-    if (!quill || !rootEl) return;
+    if (!quill || !rootEl || isExactDocxMode) return;
     const sel = getSafeSelection();
     const fmt = quill.getFormat(sel.index, sel.length);
 
@@ -348,8 +757,8 @@
 
   function switchRibbonTab(tabName) {
     if (!rootEl) return;
-    rootEl.querySelectorAll('.ribbon-tab').forEach((t) => {
-      t.classList.toggle('active', t.getAttribute('data-ribbon-tab') === tabName);
+    rootEl.querySelectorAll('.ribbon-tab').forEach((tEl) => {
+      tEl.classList.toggle('active', tEl.getAttribute('data-ribbon-tab') === tabName);
     });
     ['home', 'insert', 'layout', 'view'].forEach((name) => {
       const panel = $(`word-panel-${name}`);
@@ -383,20 +792,29 @@
   }
 
   function applyViewZoom(nextZoom) {
-    viewZoom = Math.max(0.5, Math.min(2.0, Math.round(nextZoom * 100) / 100));
-    const zoomWrap = $('word-paper-zoom');
+    viewZoom = Math.max(0.5, Math.min(2.2, Math.round(nextZoom * 100) / 100));
     const lbl = $('word-view-zoom-label');
-    if (zoomWrap) {
-      zoomWrap.style.transform = viewZoom === 1 ? '' : `scale(${viewZoom})`;
-    }
     if (lbl) {
       lbl.textContent = `${Math.round(viewZoom * 100)}%`;
+    }
+    if (isExactDocxMode) {
+      computeAndApplyExactZoom();
+      updateStatusBar();
+      return;
+    }
+    const zoomWrap = $('word-paper-zoom');
+    if (zoomWrap) {
+      zoomWrap.style.transform = viewZoom === 1 ? '' : `scale(${viewZoom})`;
     }
     updateStatusBar();
     refreshSearchHighlightsOverlay();
   }
 
   function toggleViewMode() {
+    if (isExactDocxMode) {
+      enterEditModeFromExact();
+      return;
+    }
     isPageView = !isPageView;
     const viewport = $('word-viewport');
     const btn = $('word-view-mode');
@@ -406,7 +824,7 @@
     }
     if (btn) {
       const key = isPageView ? 'word.printPageView' : 'word.mobileReflow';
-      btn.textContent = global.MicahI18n ? global.MicahI18n.t(key) : (isPageView ? 'Print Page View' : 'Mobile Reflow');
+      btn.textContent = t(key, isPageView ? 'Print Page View' : 'Mobile Reflow');
     }
     if (isPageView && viewport) {
       const sheet = $('word-paper-sheet');
@@ -423,8 +841,10 @@
   function toggleDarkPaper() {
     isDarkPaper = !isDarkPaper;
     const sheet = $('word-paper-sheet');
+    const exactWrap = $('word-exact-wrap');
     const btn = $('word-view-dark-paper');
     if (sheet) sheet.classList.toggle('dark-paper', isDarkPaper);
+    if (exactWrap) exactWrap.classList.toggle('dark-paper', isDarkPaper);
     if (btn) btn.classList.toggle('active', isDarkPaper);
   }
 
@@ -433,6 +853,9 @@
   // =========================================================================
 
   async function insertGalleryImage() {
+    if (isExactDocxMode) {
+      await enterEditModeFromExact();
+    }
     try {
       const res = await global.MicahBridge.file.pickImageFromGallery(1400);
       if (!res || res.cancelled || !res.dataUrl) return;
@@ -449,6 +872,9 @@
   }
 
   async function insertNewTable() {
+    if (isExactDocxMode) {
+      await enterEditModeFromExact();
+    }
     const raw = await global.MicahApp.prompt({
       title: 'Insert Table',
       message: 'Enter rows x columns (e.g. 3x3 or 4x2):',
@@ -471,7 +897,7 @@
   }
 
   function runTableAction(actionName) {
-    if (!quill) return;
+    if (!quill || isExactDocxMode) return;
     restoreFocusAndApply(() => {
       const tableMod = quill.getModule('table');
       if (!tableMod || typeof tableMod[actionName] !== 'function') {
@@ -487,6 +913,9 @@
   }
 
   async function insertOrEditLink() {
+    if (isExactDocxMode) {
+      await enterEditModeFromExact();
+    }
     const sel = getSafeSelection();
     const currentFmt = quill.getFormat(sel.index, sel.length);
     const url = await global.MicahApp.prompt({
@@ -533,10 +962,13 @@
   // Non-Destructive Find & Replace Engine (Highlight Overlay + Next/Prev Jump)
   // =========================================================================
 
-  function toggleFindBar(forceOpen) {
+  async function toggleFindBar(forceOpen) {
     const bar = $('word-find-bar');
     if (!bar) return;
     const shouldShow = typeof forceOpen === 'boolean' ? forceOpen : bar.classList.contains('hidden');
+    if (shouldShow && isExactDocxMode) {
+      await enterEditModeFromExact();
+    }
     bar.classList.toggle('hidden', !shouldShow);
 
     if (shouldShow) {
@@ -563,7 +995,7 @@
   }
 
   function runFindSearch(jumpToFirst = true) {
-    if (!quill) return;
+    if (!quill || isExactDocxMode) return;
     const input = $('word-find-input');
     const query = input ? input.value : '';
     const countEl = $('word-find-count');
@@ -645,7 +1077,7 @@
   function refreshSearchHighlightsOverlay() {
     const overlay = $('word-search-overlay');
     const sheet = $('word-paper-sheet');
-    if (!overlay || !sheet || !quill) return;
+    if (!overlay || !sheet || !quill || isExactDocxMode) return;
 
     const bar = $('word-find-bar');
     if (!bar || bar.classList.contains('hidden') || findMatches.length === 0) {
@@ -718,7 +1150,7 @@
   }
 
   function replaceCurrentMatch() {
-    if (!quill || findMatches.length === 0 || activeMatchIdx < 0) return;
+    if (!quill || isExactDocxMode || findMatches.length === 0 || activeMatchIdx < 0) return;
     const repInput = $('word-replace-input');
     const replacement = repInput ? repInput.value : '';
     const match = findMatches[activeMatchIdx];
@@ -741,7 +1173,7 @@
   }
 
   function replaceAllMatches() {
-    if (!quill || findMatches.length === 0) return;
+    if (!quill || isExactDocxMode || findMatches.length === 0) return;
     const repInput = $('word-replace-input');
     const replacement = repInput ? repInput.value : '';
     const total = findMatches.length;
@@ -759,7 +1191,7 @@
     global.MicahApp.toast(`Replaced ${total} match(es)`, 'success');
   }
   // =========================================================================
-  // Real .DOCX Export Builder (docx.js)
+  // Real .DOCX Export Builder (docx.js with Office Font Mapping)
   // =========================================================================
 
   function cssColorToHex(colorStr) {
@@ -785,11 +1217,13 @@
     const hasEthiopic = /[\u1200-\u137F\u1380-\u139F\u2D80-\u2DDF]/.test(text || '');
     if (hasEthiopic) return 'Noto Sans Ethiopic';
     if (el && el.closest) {
-      if (el.closest('.ql-font-serif')) return 'Georgia';
-      if (el.closest('.ql-font-monospace')) return 'Courier New';
-      if (el.closest('.ql-font-sans-serif')) return 'Calibri';
+      for (const opt of OFFICE_FONT_OPTIONS) {
+        if (el.closest(`.ql-font-${opt.value}`)) {
+          return opt.docxName;
+        }
+      }
     }
-    return 'Noto Sans Ethiopic';
+    return 'Calibri';
   }
 
   function extractInlineRuns(node, inherited, docx, outRuns) {
@@ -975,6 +1409,11 @@
   }
 
   async function buildRealDocxBytes() {
+    // If user opened a .DOCX in Exact Layout View and made no edits, preserve original bytes 100% losslessly
+    if (rawDocxBytes && isExactDocxMode && !isDirty) {
+      return rawDocxBytes;
+    }
+
     const docx = global.docx;
     if (!docx || !docx.Document || !docx.Packer) {
       throw new Error('docx.js engine is not loaded');
@@ -1147,34 +1586,18 @@
     const fieldStack = [];
     for (let i = 0; i < rawStr.length; i++) {
       const code = rawStr.charCodeAt(i);
-      if (code === 0x13) {
-        fieldStack.push(false);
-        continue;
-      }
-      if (code === 0x14) {
-        if (fieldStack.length > 0) fieldStack[fieldStack.length - 1] = true;
-        continue;
-      }
-      if (code === 0x15) {
-        if (fieldStack.length > 0) fieldStack.pop();
-        continue;
-      }
+      if (code === 0x13) { fieldStack.push(false); continue; }
+      if (code === 0x14) { if (fieldStack.length > 0) fieldStack[fieldStack.length - 1] = true; continue; }
+      if (code === 0x15) { if (fieldStack.length > 0) fieldStack.pop(); continue; }
       let visible = true;
       for (let s = 0; s < fieldStack.length; s++) {
-        if (!fieldStack[s]) {
-          visible = false;
-          break;
-        }
+        if (!fieldStack[s]) { visible = false; break; }
       }
       if (!visible) continue;
 
       if (code === 0x07) {
-        if (i + 1 < rawStr.length && rawStr.charCodeAt(i + 1) === 0x07) {
-          out += '\n';
-          i++;
-        } else {
-          out += '\t';
-        }
+        if (i + 1 < rawStr.length && rawStr.charCodeAt(i + 1) === 0x07) { out += '\n'; i++; }
+        else { out += '\t'; }
       } else if (code === 0x0D) {
         if (i + 1 < rawStr.length && rawStr.charCodeAt(i + 1) === 0x0A) i++;
         out += '\n';
@@ -1191,7 +1614,6 @@
 
   function extractLegacyTextRuns(bytes) {
     const chunks = [];
-    // Scan UTF-16LE runs (captures Ethiopic / Amharic U+1200..U+137F cleanly)
     let cur = '';
     for (let i = 0; i + 1 < bytes.length; i += 2) {
       const ch = bytes[i] | (bytes[i + 1] << 8);
@@ -1208,7 +1630,6 @@
     }
     if (cur.trim().length >= 5) chunks.push(cur.trim());
 
-    // Fallback ASCII/CP1252 scan if UTF-16LE produced little content
     if (chunks.join('').length < 24) {
       const asciiChunks = [];
       let ac = '';
@@ -1260,10 +1681,7 @@
         i++;
         continue;
       }
-      if (skipDepth) {
-        i++;
-        continue;
-      }
+      if (skipDepth) { i++; continue; }
       if (ch === '\\') {
         i++;
         if (i >= src.length) break;
@@ -1524,7 +1942,6 @@
       throw new Error('Password-protected .doc files cannot be opened offline.');
     }
 
-    // Word 97-2003 (0xA5EC)
     if (wIdent === 0xA5EC) {
       const tblName = (flags & 0x0200) ? '1table' : '0table';
       const tblBytes = readStream(entries[tblName]);
@@ -1540,13 +1957,12 @@
       }
     }
 
-    // Word 6.0 / 95 direct text range fallback (0xA5DC)
     if (wIdent === 0xA5DC) {
       const fcMin = wView.getUint32(24, true);
       const fcMac = wView.getUint32(28, true);
       if (fcMac > fcMin && fcMac <= wDoc.length) {
-        const t = cleanWordControlChars(decodeCp1252(wDoc, fcMin, fcMac));
-        if (t.length > 0) return t;
+        const tStr = cleanWordControlChars(decodeCp1252(wDoc, fcMin, fcMac));
+        if (tStr.length > 0) return tStr;
       }
     }
 
@@ -1554,20 +1970,12 @@
   }
 
   function decodeLegacyDocFile(bytes) {
-    if (isZipDocxMagic(bytes)) {
-      return { mode: 'docx' };
-    }
-    if (isOle2Magic(bytes)) {
-      const text = parseOle2DocBytes(bytes);
-      return { mode: 'text', text: text || '' };
-    }
+    if (isZipDocxMagic(bytes)) return { mode: 'docx' };
+    if (isOle2Magic(bytes)) return { mode: 'text', text: parseOle2DocBytes(bytes) || '' };
     const head = decodeCp1252(bytes, 0, Math.min(bytes.length, 64)).trim().toLowerCase();
-    if (head.startsWith('{\\rtf')) {
-      return { mode: 'text', text: decodeRtfLite(bytes) };
-    }
+    if (head.startsWith('{\\rtf')) return { mode: 'text', text: decodeRtfLite(bytes) };
     if (head.startsWith('<!doctype html') || head.startsWith('<html') || head.startsWith('<meta') || head.startsWith('<?xml')) {
-      const rawText = new TextDecoder('utf-8').decode(bytes);
-      return { mode: 'html', html: parseHtmlAsDoc(rawText) };
+      return { mode: 'html', html: parseHtmlAsDoc(new TextDecoder('utf-8').decode(bytes)) };
     }
     return { mode: 'text', text: extractLegacyTextRuns(bytes) };
   }
@@ -1580,7 +1988,7 @@
     global.MicahApp.showLoading('Opening document...', fileMeta.name || '', 10);
     try {
       const { meta, bytes } = await global.MicahBridge.file.readFileBytes(fileMeta.uri, (pct) => {
-        global.MicahApp.updateLoading(`Reading ${fileMeta.name || 'file'}...`, Math.round(pct * 0.6));
+        global.MicahApp.updateLoading(`Reading ${fileMeta.name || 'file'}...`, Math.round(pct * 0.55));
       });
 
       const ext = String(meta.extension || fileMeta.extension || '').toLowerCase();
@@ -1594,20 +2002,25 @@
       let openedMessage = `Opened ${meta.name || fileMeta.name}`;
 
       if (ext === 'docx' || isZipDocxMagic(bytes)) {
-        if (!global.mammoth) throw new Error('Mammoth.js DOCX importer is unavailable');
-        global.MicahApp.updateLoading('Converting DOCX layout...', 80);
+        clearExactDocxState();
+        rawDocxBytes = bytes;
+        editContentLoaded = false;
+        currentFileExt = 'docx';
+
+        global.MicahApp.updateLoading('Rendering Exact Original Layout...', 78);
         await yieldFrame();
-        const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-        const result = await global.mammoth.convertToHtml({ arrayBuffer: ab });
-        quill.setContents([]);
-        quill.clipboard.dangerouslyPasteHTML(result.value || '<p></p>');
-        if (ext !== 'docx') {
-          currentFileExt = 'docx';
-        }
-        if (Array.isArray(result.messages) && result.messages.length > 0) {
-          console.info('DOCX import notes:', result.messages.length);
+        try {
+          await renderExactDocxLayout(bytes);
+          openedMessage = `Opened ${meta.name || fileMeta.name} (Exact Layout)`;
+        } catch (previewErr) {
+          console.warn('Exact layout fallback to Mammoth edit mode:', previewErr);
+          rawDocxBytes = bytes;
+          await loadDocxIntoQuillForEdit();
+          isExactDocxMode = false;
+          updateExactBannerUI();
         }
       } else if (ext === 'doc' || isOle2Magic(bytes)) {
+        clearExactDocxState();
         global.MicahApp.updateLoading('Recovering legacy .DOC content...', 80);
         await yieldFrame();
         const recovered = decodeLegacyDocFile(bytes);
@@ -1618,8 +2031,9 @@
           quill.setText(recovered.text || '');
         }
         currentFileExt = 'doc';
-        openedMessage = `Opened legacy .doc (text recovered) — Save creates .docx`;
+        openedMessage = 'Opened legacy .doc (text recovered) — Save creates .docx';
       } else {
+        clearExactDocxState();
         const text = new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, '');
         quill.setText(text);
       }
@@ -1708,7 +2122,10 @@
       const created = await global.MicahBridge.file.createDocumentPicker(fileName, 'text/plain');
       if (!created || created.cancelled) return;
       global.MicahApp.showLoading('Exporting .TXT...');
-      await global.MicahBridge.file.writeFileBytes(quill.getText(), {
+      const plain = isExactDocxMode
+        ? ($('word-exact-host') ? $('word-exact-host').innerText : '')
+        : quill.getText();
+      await global.MicahBridge.file.writeFileBytes(plain, {
         targetUri: created.uri,
         fileName: created.name || fileName,
         mimeType: 'text/plain',
@@ -1784,10 +2201,18 @@
   function wireUIEvents() {
     $('word-btn-back').addEventListener('click', () => global.MicahApp.closeActiveModule(false));
     $('word-doc-title').addEventListener('change', scheduleAutosave);
-    $('word-btn-undo').addEventListener('click', () => quill && quill.history.undo());
-    $('word-btn-redo').addEventListener('click', () => quill && quill.history.redo());
+    $('word-btn-undo').addEventListener('click', () => !isExactDocxMode && quill && quill.history.undo());
+    $('word-btn-redo').addEventListener('click', () => !isExactDocxMode && quill && quill.history.redo());
     $('word-btn-find-toggle').addEventListener('click', () => toggleFindBar());
     $('word-btn-file-menu').addEventListener('click', openFileModal);
+
+    const exactToggleBtn = $('word-exact-toggle-btn');
+    if (exactToggleBtn) {
+      exactToggleBtn.addEventListener('click', () => {
+        if (isExactDocxMode) enterEditModeFromExact();
+        else showExactDocxMode();
+      });
+    }
 
     rootEl.querySelector('.word-ribbon-tabs').addEventListener('click', (e) => {
       const tab = e.target.closest('.ribbon-tab[data-ribbon-tab]');
@@ -1940,6 +2365,7 @@
       const res = await global.MicahBridge.file.loadDraft('word', id);
       if (!res || !res.exists || !res.content) return false;
       const parsed = JSON.parse(res.content);
+      clearExactDocxState();
       if (parsed.title && $('word-doc-title')) $('word-doc-title').value = parsed.title;
       currentFileUri = parsed.currentFileUri || '';
       currentFileExt = parsed.currentFileExt || 'docx';
@@ -1957,6 +2383,8 @@
     }
   }
 
+  let resizeListener = null;
+
   global.MicahApp.registerModule('word', {
     async mount(containerEl, options = {}) {
       rootEl = containerEl;
@@ -1971,6 +2399,13 @@
       layoutState = { size: 'a4', orient: 'portrait', margin: 'normal', spacing: '1.5' };
       findMatches = [];
       activeMatchIdx = -1;
+      rawDocxBytes = null;
+      isExactDocxMode = false;
+      editContentLoaded = true;
+
+      injectOfficeFontsAndExactCssOnce();
+      populateFontDropdown();
+      injectExactViewContainers();
 
       if (global.MicahI18n) {
         global.MicahI18n.applyToDOM(rootEl);
@@ -2015,9 +2450,15 @@
       wireUIEvents();
       applyLayoutToPaper();
 
+      resizeListener = () => {
+        if (isExactDocxMode) computeAndApplyExactZoom();
+      };
+      global.addEventListener('resize', resizeListener);
+
       if (options.openFile) {
         await openExternalDocument(options.openFile);
       } else if (options.importPlainText) {
+        clearExactDocxState();
         const titleEl = $('word-doc-title');
         if (titleEl) titleEl.value = ensureDocxFileName(options.importPlainText.title || 'OCR_Document.docx');
         quill.setText(options.importPlainText.text || '');
@@ -2034,6 +2475,10 @@
     },
 
     async unmount() {
+      if (resizeListener) {
+        global.removeEventListener('resize', resizeListener);
+        resizeListener = null;
+      }
       if (autosaveTimer) {
         clearTimeout(autosaveTimer);
         autosaveTimer = null;
@@ -2045,6 +2490,7 @@
       if (isDirty) {
         await persistDraftNow();
       }
+      clearExactDocxState();
       quill = null;
       rootEl = null;
     },
