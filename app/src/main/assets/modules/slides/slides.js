@@ -1,7 +1,9 @@
 /**
  * MICAH Office Next — Slides / PPTX Studio Module
  * Powered by Fabric.js (interactive 16:9 slide canvas), PptxGenJS (real .pptx export),
- * JSZip (.pptx XML/media import), Fullscreen Presenter Mode, and high-res 16:9 PDF export.
+ * JSZip (.pptx XML/media import), bundled offline Office fonts (Times New Roman, Calibri,
+ * Arial, Cambria, Georgia, Courier New + Noto Sans Ethiopic), Fullscreen Presenter Mode,
+ * and high-res 16:9 PDF export.
  */
 (function (global) {
   'use strict';
@@ -61,6 +63,16 @@
   const PX_PER_INCH = 96;
   const MAX_UNDO_STACK = 40;
 
+  const SLIDE_FONT_OPTIONS = [
+    { value: 'NotoSansEthiopic', label: 'Noto Ethiopic (አማርኛ)', pptxName: 'Noto Sans Ethiopic' },
+    { value: 'Times New Roman', label: 'Times New Roman', pptxName: 'Times New Roman' },
+    { value: 'Calibri', label: 'Calibri', pptxName: 'Calibri' },
+    { value: 'Arial', label: 'Arial', pptxName: 'Arial' },
+    { value: 'Cambria', label: 'Cambria', pptxName: 'Cambria' },
+    { value: 'Georgia', label: 'Georgia', pptxName: 'Georgia' },
+    { value: 'Courier New', label: 'Courier New', pptxName: 'Courier New' }
+  ];
+
   let rootEl = null;
   let canvas = null;
   let currentScale = 1;
@@ -89,6 +101,87 @@
   let resizeHandler = null;
 
   const $ = (id) => (rootEl ? rootEl.querySelector(`#${id}`) : null);
+
+  function resolveAssetUrl(relPath) {
+    try {
+      return new URL(relPath, global.location.href).href;
+    } catch (_) {
+      return relPath;
+    }
+  }
+
+  // =========================================================================
+  // Bundled Offline Office Fonts (@font-face with Ethiopic Unicode Fallback)
+  // =========================================================================
+
+  function injectSlideOfficeFontsOnce() {
+    if (document.getElementById('micah-slides-office-fonts-css')) return;
+    const f = (file) => resolveAssetUrl(`fonts/${file}`);
+    const ethRange = 'U+1200-137F, U+1380-139F, U+2D80-2DDF, U+AB00-AB2F';
+    const fontPairs = [
+      { name: 'Times New Roman', reg: 'Tinos-Regular.woff2', bold: 'Tinos-Bold.woff2' },
+      { name: 'Calibri', reg: 'Carlito-Regular.woff2', bold: 'Carlito-Bold.woff2' },
+      { name: 'Arial', reg: 'Arimo-Regular.woff2', bold: 'Arimo-Bold.woff2' },
+      { name: 'Cambria', reg: 'Caladea-Regular.woff2', bold: 'Caladea-Bold.woff2' },
+      { name: 'Georgia', reg: 'Gelasio-Regular.woff2', bold: 'Gelasio-Bold.woff2' },
+      { name: 'Courier New', reg: 'CourierPrime-Regular.woff2', bold: 'CourierPrime-Bold.woff2' }
+    ];
+
+    const rules = [
+      `@font-face { font-family: 'NotoSansEthiopic'; src: url('${f('NotoSansEthiopic-Regular.ttf')}') format('truetype'); font-weight: 400; font-style: normal; font-display: swap; }`,
+      `@font-face { font-family: 'NotoSansEthiopic'; src: url('${f('NotoSansEthiopic-Bold.ttf')}') format('truetype'); font-weight: 700; font-style: normal; font-display: swap; }`
+    ];
+
+    fontPairs.forEach((fp) => {
+      rules.push(
+        `@font-face { font-family: '${fp.name}'; src: url('${f(fp.reg)}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }`,
+        `@font-face { font-family: '${fp.name}'; src: url('${f(fp.bold)}') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }`,
+        `@font-face { font-family: '${fp.name}'; src: url('${f('NotoSansEthiopic-Regular.ttf')}') format('truetype'); font-weight: 400; font-style: normal; unicode-range: ${ethRange}; font-display: swap; }`,
+        `@font-face { font-family: '${fp.name}'; src: url('${f('NotoSansEthiopic-Bold.ttf')}') format('truetype'); font-weight: 700; font-style: normal; unicode-range: ${ethRange}; font-display: swap; }`
+      );
+    });
+
+    const style = document.createElement('style');
+    style.id = 'micah-slides-office-fonts-css';
+    style.textContent = rules.join('\n');
+    document.head.appendChild(style);
+  }
+
+  function populateSlideFontDropdown() {
+    const sel = $('sl-prop-font');
+    if (!sel) return;
+    sel.innerHTML = SLIDE_FONT_OPTIONS.map((opt) =>
+      `<option value="${opt.value}">${opt.label}</option>`
+    ).join('');
+  }
+
+  function normalizeSlideFontName(rawFont) {
+    const s = String(rawFont || '').trim().toLowerCase();
+    if (!s || s.includes('ethiopic') || s.includes('abyssinica') || s.includes('nyala')) return 'NotoSansEthiopic';
+    if (s.includes('times') || s.includes('tinos')) return 'Times New Roman';
+    if (s.includes('calibri') || s.includes('carlito') || s === 'sans-serif') return 'Calibri';
+    if (s.includes('arial') || s.includes('arimo') || s.includes('helvetica')) return 'Arial';
+    if (s.includes('cambria') || s.includes('caladea')) return 'Cambria';
+    if (s.includes('georgia') || s.includes('gelasio') || s === 'serif') return 'Georgia';
+    if (s.includes('courier') || s.includes('mono') || s.includes('consolas')) return 'Courier New';
+    return 'Calibri';
+  }
+
+  async function ensureCanvasFontLoaded(fontFamily) {
+    if (!document.fonts || typeof document.fonts.load !== 'function') return;
+    const fam = fontFamily || 'NotoSansEthiopic';
+    try {
+      await Promise.all([
+        document.fonts.load(`400 24px "${fam}"`),
+        document.fonts.load(`700 24px "${fam}"`)
+      ]);
+      if (global.fabric && global.fabric.util && typeof global.fabric.util.clearFabricFontCache === 'function') {
+        global.fabric.util.clearFabricFontCache(fam);
+      }
+    } catch (_) {
+      // Ignore if font loading API rejects on older WebViews
+    }
+  }
 
   function makeSlideId() {
     return `sl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -121,7 +214,6 @@
     const norm = normalizeHexColor(hex, '#' + fallback);
     return norm.slice(1);
   }
-
   // =========================================================================
   // Fabric.js 5.3.0 Android WebView Compatibility Patches
   // =========================================================================
@@ -262,39 +354,39 @@
         createSlideFromSpec('#06142B', [
           makeRectObj({ left: 0, top: 0, width: 18, height: 540, fill: '#96FF00' }),
           makeRectObj({ left: 68, top: 76, width: 168, height: 34, fill: '#0C2144', stroke: '#00C8F0', strokeWidth: 2, rx: 16, ry: 16 }),
-          makeTextObj({ left: 82, top: 83, width: 145, text: 'PITCH DECK 2026', fontSize: 14, fontWeight: 'bold', fill: '#00C8F0', textAlign: 'center' }),
-          makeTextObj({ left: 68, top: 145, width: 820, text: 'Building Next-Gen Offline Solutions', fontSize: 52, fontWeight: 'bold', fill: '#F5FAFF' }),
-          makeTextObj({ left: 68, top: 295, width: 760, text: 'Fast, reliable, zero-limit productivity built for mobile and low-connectivity environments.', fontSize: 22, fill: '#91A5BD' }),
+          makeTextObj({ left: 82, top: 83, width: 145, text: 'PITCH DECK 2026', fontFamily: 'Calibri', fontSize: 14, fontWeight: 'bold', fill: '#00C8F0', textAlign: 'center' }),
+          makeTextObj({ left: 68, top: 145, width: 820, text: 'Building Next-Gen Offline Solutions', fontFamily: 'Calibri', fontSize: 52, fontWeight: 'bold', fill: '#F5FAFF' }),
+          makeTextObj({ left: 68, top: 295, width: 760, text: 'Fast, reliable, zero-limit productivity built for mobile and low-connectivity environments.', fontFamily: 'Calibri', fontSize: 22, fill: '#91A5BD' }),
           makeRectObj({ left: 68, top: 420, width: 220, height: 6, fill: '#168BFF', rx: 3, ry: 3 }),
-          makeTextObj({ left: 68, top: 444, width: 520, text: 'Presented by MICAH Office Next', fontSize: 16, fill: '#96FF00', fontWeight: 'bold' })
+          makeTextObj({ left: 68, top: 444, width: 520, text: 'Presented by MICAH Office Next', fontFamily: 'Calibri', fontSize: 16, fill: '#96FF00', fontWeight: 'bold' })
         ]),
         createSlideFromSpec('#06142B', [
-          makeTextObj({ left: 60, top: 42, width: 640, text: '01  The Problem & Opportunity', fontSize: 36, fontWeight: 'bold', fill: '#00C8F0' }),
+          makeTextObj({ left: 60, top: 42, width: 640, text: '01  The Problem & Opportunity', fontFamily: 'Calibri', fontSize: 36, fontWeight: 'bold', fill: '#00C8F0' }),
           makeRectObj({ left: 60, top: 120, width: 400, height: 350, fill: '#0C2144', stroke: '#168BFF', strokeWidth: 2, rx: 14, ry: 14 }),
-          makeTextObj({ left: 86, top: 144, width: 350, text: 'Current Friction', fontSize: 24, fontWeight: 'bold', fill: '#96FF00' }),
-          makeTextObj({ left: 86, top: 192, width: 350, text: '• Cloud-only apps stall without stable internet\n• Heavy documents crash mobile editors\n• Poor support for Ethiopic / Ge\'ez scripts', fontSize: 19, fill: '#F5FAFF', lineHeight: 1.45 }),
+          makeTextObj({ left: 86, top: 144, width: 350, text: 'Current Friction', fontFamily: 'Calibri', fontSize: 24, fontWeight: 'bold', fill: '#96FF00' }),
+          makeTextObj({ left: 86, top: 192, width: 350, text: '• Cloud-only apps stall without stable internet\n• Heavy documents crash mobile editors\n• Poor support for Ethiopic / Ge\'ez scripts', fontFamily: 'Calibri', fontSize: 19, fill: '#F5FAFF', lineHeight: 1.45 }),
           makeRectObj({ left: 500, top: 120, width: 400, height: 350, fill: '#0C2144', stroke: '#00C8F0', strokeWidth: 2, rx: 14, ry: 14 }),
-          makeTextObj({ left: 526, top: 144, width: 350, text: 'Our Solution', fontSize: 24, fontWeight: 'bold', fill: '#00C8F0' }),
-          makeTextObj({ left: 526, top: 192, width: 350, text: '• 100% offline hybrid architecture\n• Real DOCX, XLSX, PPTX & ML Kit Scan\n• Native 1,000+ page PDF performance', fontSize: 19, fill: '#F5FAFF', lineHeight: 1.45 })
+          makeTextObj({ left: 526, top: 144, width: 350, text: 'Our Solution', fontFamily: 'Calibri', fontSize: 24, fontWeight: 'bold', fill: '#00C8F0' }),
+          makeTextObj({ left: 526, top: 192, width: 350, text: '• 100% offline hybrid architecture\n• Real DOCX, XLSX, PPTX & ML Kit Scan\n• Native 1,000+ page PDF performance', fontFamily: 'Calibri', fontSize: 19, fill: '#F5FAFF', lineHeight: 1.45 })
         ]),
         createSlideFromSpec('#0C2144', [
-          makeTextObj({ left: 60, top: 42, width: 700, text: '02  Key Metrics & Roadmap', fontSize: 36, fontWeight: 'bold', fill: '#F5FAFF' }),
+          makeTextObj({ left: 60, top: 42, width: 700, text: '02  Key Metrics & Roadmap', fontFamily: 'Calibri', fontSize: 36, fontWeight: 'bold', fill: '#F5FAFF' }),
           makeRectObj({ left: 60, top: 135, width: 260, height: 185, fill: '#06142B', stroke: '#96FF00', strokeWidth: 2, rx: 14, ry: 14 }),
-          makeTextObj({ left: 80, top: 165, width: 220, text: '100%', fontSize: 48, fontWeight: 'bold', fill: '#96FF00', textAlign: 'center' }),
-          makeTextObj({ left: 80, top: 238, width: 220, text: 'Offline Reliability', fontSize: 18, fill: '#91A5BD', textAlign: 'center' }),
+          makeTextObj({ left: 80, top: 165, width: 220, text: '100%', fontFamily: 'Calibri', fontSize: 48, fontWeight: 'bold', fill: '#96FF00', textAlign: 'center' }),
+          makeTextObj({ left: 80, top: 238, width: 220, text: 'Offline Reliability', fontFamily: 'Calibri', fontSize: 18, fill: '#91A5BD', textAlign: 'center' }),
           makeRectObj({ left: 350, top: 135, width: 260, height: 185, fill: '#06142B', stroke: '#00C8F0', strokeWidth: 2, rx: 14, ry: 14 }),
-          makeTextObj({ left: 370, top: 165, width: 220, text: '400+', fontSize: 48, fontWeight: 'bold', fill: '#00C8F0', textAlign: 'center' }),
-          makeTextObj({ left: 370, top: 238, width: 220, text: 'Live Excel Formulas', fontSize: 18, fill: '#91A5BD', textAlign: 'center' }),
+          makeTextObj({ left: 370, top: 165, width: 220, text: '400+', fontFamily: 'Calibri', fontSize: 48, fontWeight: 'bold', fill: '#00C8F0', textAlign: 'center' }),
+          makeTextObj({ left: 370, top: 238, width: 220, text: 'Live Excel Formulas', fontFamily: 'Calibri', fontSize: 18, fill: '#91A5BD', textAlign: 'center' }),
           makeRectObj({ left: 640, top: 135, width: 260, height: 185, fill: '#06142B', stroke: '#168BFF', strokeWidth: 2, rx: 14, ry: 14 }),
-          makeTextObj({ left: 660, top: 165, width: 220, text: '5 in 1', fontSize: 48, fontWeight: 'bold', fill: '#168BFF', textAlign: 'center' }),
-          makeTextObj({ left: 660, top: 238, width: 220, text: 'Integrated Studios', fontSize: 18, fill: '#91A5BD', textAlign: 'center' }),
-          makeTextObj({ left: 60, top: 370, width: 840, text: 'Next Milestone: Expand bilingual templates, automated charts, and field-ready workflows.', fontSize: 20, fill: '#F5FAFF' })
+          makeTextObj({ left: 660, top: 165, width: 220, text: '5 in 1', fontFamily: 'Calibri', fontSize: 48, fontWeight: 'bold', fill: '#168BFF', textAlign: 'center' }),
+          makeTextObj({ left: 660, top: 238, width: 220, text: 'Integrated Studios', fontFamily: 'Calibri', fontSize: 18, fill: '#91A5BD', textAlign: 'center' }),
+          makeTextObj({ left: 60, top: 370, width: 840, text: 'Next Milestone: Expand bilingual templates, automated charts, and field-ready workflows.', fontFamily: 'Calibri', fontSize: 20, fill: '#F5FAFF' })
         ]),
         createSlideFromSpec('#06142B', [
           makeRectObj({ left: 0, top: 492, width: 960, height: 48, fill: '#168BFF' }),
-          makeTextObj({ left: 80, top: 165, width: 800, text: 'Thank You & Questions', fontSize: 54, fontWeight: 'bold', fill: '#F5FAFF', textAlign: 'center' }),
-          makeTextObj({ left: 120, top: 260, width: 720, text: 'አመሰግናለሁ! ጥያቄ ወይም አስተያየት ካለዎት ይጠይቁ።', fontSize: 26, fill: '#96FF00', textAlign: 'center' }),
-          makeTextObj({ left: 120, top: 340, width: 720, text: 'Created 100% Offline in MICAH Office Next', fontSize: 18, fill: '#91A5BD', textAlign: 'center' })
+          makeTextObj({ left: 80, top: 165, width: 800, text: 'Thank You & Questions', fontFamily: 'Calibri', fontSize: 54, fontWeight: 'bold', fill: '#F5FAFF', textAlign: 'center' }),
+          makeTextObj({ left: 120, top: 260, width: 720, text: 'አመሰግናለሁ! ጥያቄ ወይም አስተያየት ካለዎት ይጠይቁ።', fontFamily: 'NotoSansEthiopic', fontSize: 26, fill: '#96FF00', textAlign: 'center' }),
+          makeTextObj({ left: 120, top: 340, width: 720, text: 'Created 100% Offline in MICAH Office Next', fontFamily: 'Calibri', fontSize: 18, fill: '#91A5BD', textAlign: 'center' })
         ])
       ];
     }
@@ -304,32 +396,32 @@
       return [
         createSlideFromSpec('#06142B', [
           makeRectObj({ left: 0, top: 0, width: 960, height: 12, fill: '#00C8F0' }),
-          makeTextObj({ left: 70, top: 120, width: 820, text: 'Training Workshop Title', fontSize: 48, fontWeight: 'bold', fill: '#F5FAFF' }),
-          makeTextObj({ left: 70, top: 210, width: 820, text: 'From Fundamentals to Practical Mastery', fontSize: 26, fill: '#00C8F0' }),
+          makeTextObj({ left: 70, top: 120, width: 820, text: 'Training Workshop Title', fontFamily: 'Calibri', fontSize: 48, fontWeight: 'bold', fill: '#F5FAFF' }),
+          makeTextObj({ left: 70, top: 210, width: 820, text: 'From Fundamentals to Practical Mastery', fontFamily: 'Calibri', fontSize: 26, fill: '#00C8F0' }),
           makeRectObj({ left: 70, top: 295, width: 820, height: 2, fill: '#168BFF' }),
-          makeTextObj({ left: 70, top: 330, width: 820, text: 'Instructor: Your Name\nDepartment / Organization • 2026', fontSize: 20, fill: '#91A5BD', lineHeight: 1.5 })
+          makeTextObj({ left: 70, top: 330, width: 820, text: 'Instructor: Your Name\nDepartment / Organization • 2026', fontFamily: 'Calibri', fontSize: 20, fill: '#91A5BD', lineHeight: 1.5 })
         ]),
         createSlideFromSpec('#F5FAFF', [
           makeRectObj({ left: 0, top: 0, width: 960, height: 84, fill: '#06142B' }),
-          makeTextObj({ left: 48, top: 22, width: 800, text: 'Learning Objectives', fontSize: 32, fontWeight: 'bold', fill: '#F5FAFF' }),
-          makeTextObj({ left: 60, top: 125, width: 840, text: '1. Understand core concepts, architecture, and workflow design.\n\n2. Build structured dictionaries, templates, and validation rules.\n\n3. Apply hands-on exercises to real-world field datasets.\n\n4. Export clean deliverables and verify final output quality.', fontSize: 22, fill: '#0C2144', lineHeight: 1.4 })
+          makeTextObj({ left: 48, top: 22, width: 800, text: 'Learning Objectives', fontFamily: 'Calibri', fontSize: 32, fontWeight: 'bold', fill: '#F5FAFF' }),
+          makeTextObj({ left: 60, top: 125, width: 840, text: '1. Understand core concepts, architecture, and workflow design.\n\n2. Build structured dictionaries, templates, and validation rules.\n\n3. Apply hands-on exercises to real-world field datasets.\n\n4. Export clean deliverables and verify final output quality.', fontFamily: 'Calibri', fontSize: 22, fill: '#0C2144', lineHeight: 1.4 })
         ]),
         createSlideFromSpec('#F5FAFF', [
           makeRectObj({ left: 0, top: 0, width: 960, height: 84, fill: '#06142B' }),
-          makeTextObj({ left: 48, top: 22, width: 800, text: 'Step-by-Step Practical Workflow', fontSize: 32, fontWeight: 'bold', fill: '#F5FAFF' }),
+          makeTextObj({ left: 48, top: 22, width: 800, text: 'Step-by-Step Practical Workflow', fontFamily: 'Calibri', fontSize: 32, fontWeight: 'bold', fill: '#F5FAFF' }),
           makeRectObj({ left: 50, top: 130, width: 265, height: 320, fill: '#E8F3FF', stroke: '#168BFF', strokeWidth: 2, rx: 12, ry: 12 }),
-          makeTextObj({ left: 70, top: 155, width: 225, text: 'Step 1: Setup', fontSize: 22, fontWeight: 'bold', fill: '#06142B' }),
-          makeTextObj({ left: 70, top: 205, width: 225, text: 'Define variables, structure, and clear naming standards.', fontSize: 18, fill: '#1E293B' }),
+          makeTextObj({ left: 70, top: 155, width: 225, text: 'Step 1: Setup', fontFamily: 'Calibri', fontSize: 22, fontWeight: 'bold', fill: '#06142B' }),
+          makeTextObj({ left: 70, top: 205, width: 225, text: 'Define variables, structure, and clear naming standards.', fontFamily: 'Calibri', fontSize: 18, fill: '#1E293B' }),
           makeRectObj({ left: 348, top: 130, width: 265, height: 320, fill: '#E8F3FF', stroke: '#00C8F0', strokeWidth: 2, rx: 12, ry: 12 }),
-          makeTextObj({ left: 368, top: 155, width: 225, text: 'Step 2: Execute', fontSize: 22, fontWeight: 'bold', fill: '#06142B' }),
-          makeTextObj({ left: 368, top: 205, width: 225, text: 'Collect, clean, and test entries with logic checks.', fontSize: 18, fill: '#1E293B' }),
+          makeTextObj({ left: 368, top: 155, width: 225, text: 'Step 2: Execute', fontFamily: 'Calibri', fontSize: 22, fontWeight: 'bold', fill: '#06142B' }),
+          makeTextObj({ left: 368, top: 205, width: 225, text: 'Collect, clean, and test entries with logic checks.', fontFamily: 'Calibri', fontSize: 18, fill: '#1E293B' }),
           makeRectObj({ left: 645, top: 130, width: 265, height: 320, fill: '#ECFCCB', stroke: '#65A30D', strokeWidth: 2, rx: 12, ry: 12 }),
-          makeTextObj({ left: 665, top: 155, width: 225, text: 'Step 3: Review', fontSize: 22, fontWeight: 'bold', fill: '#06142B' }),
-          makeTextObj({ left: 665, top: 205, width: 225, text: 'Analyze summary outputs and publish final report.', fontSize: 18, fill: '#1E293B' })
+          makeTextObj({ left: 665, top: 155, width: 225, text: 'Step 3: Review', fontFamily: 'Calibri', fontSize: 22, fontWeight: 'bold', fill: '#06142B' }),
+          makeTextObj({ left: 665, top: 205, width: 225, text: 'Analyze summary outputs and publish final report.', fontFamily: 'Calibri', fontSize: 18, fill: '#1E293B' })
         ]),
         createSlideFromSpec('#06142B', [
-          makeTextObj({ left: 70, top: 150, width: 820, text: 'Summary & Key Takeaways', fontSize: 42, fontWeight: 'bold', fill: '#96FF00', textAlign: 'center' }),
-          makeTextObj({ left: 100, top: 240, width: 760, text: 'Practice consistently, validate every output, and keep your files organized.', fontSize: 24, fill: '#F5FAFF', textAlign: 'center' })
+          makeTextObj({ left: 70, top: 150, width: 820, text: 'Summary & Key Takeaways', fontFamily: 'Calibri', fontSize: 42, fontWeight: 'bold', fill: '#96FF00', textAlign: 'center' }),
+          makeTextObj({ left: 100, top: 240, width: 760, text: 'Practice consistently, validate every output, and keep your files organized.', fontFamily: 'Calibri', fontSize: 24, fill: '#F5FAFF', textAlign: 'center' })
         ])
       ];
     }
@@ -339,18 +431,18 @@
       return [
         createSlideFromSpec('#FFFFFF', [
           makeRectObj({ left: 0, top: 0, width: 24, height: 540, fill: '#168BFF' }),
-          makeTextObj({ left: 76, top: 155, width: 800, text: 'Executive Briefing', fontSize: 52, fontWeight: 'bold', fill: '#06142B' }),
-          makeTextObj({ left: 76, top: 245, width: 760, text: 'Quarterly Highlights, Strategic Priorities & Action Plan', fontSize: 22, fill: '#475569' }),
+          makeTextObj({ left: 76, top: 155, width: 800, text: 'Executive Briefing', fontFamily: 'Cambria', fontSize: 52, fontWeight: 'bold', fill: '#06142B' }),
+          makeTextObj({ left: 76, top: 245, width: 760, text: 'Quarterly Highlights, Strategic Priorities & Action Plan', fontFamily: 'Calibri', fontSize: 22, fill: '#475569' }),
           makeRectObj({ left: 76, top: 325, width: 140, height: 5, fill: '#00C8F0' })
         ]),
         createSlideFromSpec('#FFFFFF', [
-          makeTextObj({ left: 60, top: 45, width: 840, text: 'Key Discussion Points', fontSize: 36, fontWeight: 'bold', fill: '#06142B' }),
+          makeTextObj({ left: 60, top: 45, width: 840, text: 'Key Discussion Points', fontFamily: 'Cambria', fontSize: 36, fontWeight: 'bold', fill: '#06142B' }),
           makeRectObj({ left: 60, top: 104, width: 840, height: 2, fill: '#CBD5E1' }),
-          makeTextObj({ left: 60, top: 135, width: 840, text: '• Major achievements delivered on schedule\n• Resource allocation and budget discipline\n• Immediate next actions for the upcoming quarter', fontSize: 23, fill: '#1E293B', lineHeight: 1.6 })
+          makeTextObj({ left: 60, top: 135, width: 840, text: '• Major achievements delivered on schedule\n• Resource allocation and budget discipline\n• Immediate next actions for the upcoming quarter', fontFamily: 'Calibri', fontSize: 23, fill: '#1E293B', lineHeight: 1.6 })
         ]),
         createSlideFromSpec('#F5FAFF', [
-          makeTextObj({ left: 80, top: 200, width: 800, text: 'Next Steps & Q&A', fontSize: 46, fontWeight: 'bold', fill: '#168BFF', textAlign: 'center' }),
-          makeTextObj({ left: 120, top: 280, width: 720, text: 'Contact & Follow-up Details', fontSize: 20, fill: '#475569', textAlign: 'center' })
+          makeTextObj({ left: 80, top: 200, width: 800, text: 'Next Steps & Q&A', fontFamily: 'Cambria', fontSize: 46, fontWeight: 'bold', fill: '#168BFF', textAlign: 'center' }),
+          makeTextObj({ left: 120, top: 280, width: 720, text: 'Contact & Follow-up Details', fontFamily: 'Calibri', fontSize: 20, fill: '#475569', textAlign: 'center' })
         ])
       ];
     }
@@ -359,8 +451,8 @@
     if (titleEl) titleEl.value = 'Untitled.pptx';
     return [
       createSlideFromSpec('#06142B', [
-        makeTextObj({ left: 80, top: 160, width: 800, text: 'Double-Tap to Edit Title', fontSize: 44, fontWeight: 'bold', fill: '#F5FAFF', textAlign: 'center' }),
-        makeTextObj({ left: 120, top: 250, width: 720, text: 'Subtitle or speaker name • English / አማርኛ', fontSize: 22, fill: '#91A5BD', textAlign: 'center' })
+        makeTextObj({ left: 80, top: 160, width: 800, text: 'Double-Tap to Edit Title', fontFamily: 'Calibri', fontSize: 44, fontWeight: 'bold', fill: '#F5FAFF', textAlign: 'center' }),
+        makeTextObj({ left: 120, top: 250, width: 720, text: 'Subtitle or speaker name • English / አማርኛ', fontFamily: 'NotoSansEthiopic', fontSize: 22, fill: '#91A5BD', textAlign: 'center' })
       ])
     ];
   }
@@ -456,13 +548,24 @@
     }
   }
 
-  function renderSlideJsonToDataUrl(slideObj, targetWidth = 1280) {
+  async function preloadFontsInSlideJson(slideJson) {
+    if (!slideJson || !Array.isArray(slideJson.objects)) return;
+    const used = new Set();
+    slideJson.objects.forEach((o) => {
+      if (o && o.fontFamily) used.add(o.fontFamily);
+    });
+    if (used.size > 0) {
+      await Promise.all(Array.from(used).map((fam) => ensureCanvasFontLoaded(fam)));
+    }
+  }
+
+  async function renderSlideJsonToDataUrl(slideObj, targetWidth = 1280) {
+    if (!global.fabric) return '';
+    patchFabricCompatOnce();
+    const safeJson = sanitizeSlideJson(slideObj.json);
+    await preloadFontsInSlideJson(safeJson);
+
     return new Promise((resolve) => {
-      if (!global.fabric) {
-        resolve('');
-        return;
-      }
-      patchFabricCompatOnce();
       const tempEl = document.createElement('canvas');
       tempEl.width = LOGICAL_W;
       tempEl.height = LOGICAL_H;
@@ -472,7 +575,6 @@
         backgroundColor: slideObj.bg || '#06142B'
       });
 
-      const safeJson = sanitizeSlideJson(slideObj.json);
       staticCanvas.loadFromJSON(safeJson, () => {
         staticCanvas.setBackgroundColor(slideObj.bg || '#06142B', () => {
           staticCanvas.renderAll();
@@ -501,18 +603,17 @@
     sl.json.background = sl.bg;
   }
 
-  function loadSlideIntoCanvas(index) {
-    return new Promise((resolve) => {
-      if (!canvas || !slides[index]) {
-        resolve();
-        return;
-      }
-      activeSlideIndex = index;
-      const sl = slides[index];
-      isLoadingSlide = true;
+  async function loadSlideIntoCanvas(index) {
+    if (!canvas || !slides[index]) return;
+    activeSlideIndex = index;
+    const sl = slides[index];
+    isLoadingSlide = true;
 
+    const safeJson = sanitizeSlideJson(sl.json);
+    await preloadFontsInSlideJson(safeJson);
+
+    return new Promise((resolve) => {
       canvas.discardActiveObject();
-      const safeJson = sanitizeSlideJson(sl.json);
       canvas.loadFromJSON(safeJson, () => {
         canvas.setBackgroundColor(sl.bg || '#06142B', () => {
           canvas.setZoom(currentScale);
@@ -691,11 +792,13 @@
 
   function addTextBox(isTitle = false) {
     const textColor = isLightBackground() ? '#06142B' : '#F5FAFF';
+    const fontSel = $('sl-prop-font');
+    const chosenFont = (fontSel && fontSel.value) ? fontSel.value : 'NotoSansEthiopic';
     const tb = new global.fabric.Textbox(isTitle ? 'Slide Heading' : 'Tap to edit text', {
       left: 90,
       top: isTitle ? 70 : 180,
       width: isTitle ? 780 : 480,
-      fontFamily: 'NotoSansEthiopic',
+      fontFamily: chosenFont,
       fontSize: isTitle ? 42 : 24,
       fontWeight: isTitle ? 'bold' : 'normal',
       fill: textColor,
@@ -823,7 +926,9 @@
     }
 
     if (isTextObject(obj)) {
-      if (fontEl) fontEl.value = obj.fontFamily || 'NotoSansEthiopic';
+      if (fontEl) {
+        fontEl.value = normalizeSlideFontName(obj.fontFamily);
+      }
       if (sizeEl) {
         const sz = String(Math.round(obj.fontSize || 24));
         if (Array.from(sizeEl.options).some((o) => o.value === sz)) {
@@ -863,6 +968,20 @@
     scheduleThumbUpdate();
     scheduleAutosave();
     syncStyleBarFromSelection();
+  }
+
+  async function applyFontToSelectedObject(nextFont) {
+    if (!canvas) return;
+    const obj = canvas.getActiveObject();
+    if (!obj || !isTextObject(obj)) {
+      global.MicahApp.toast('Select a text box for typography styling.', 'info', 1600);
+      return;
+    }
+    await ensureCanvasFontLoaded(nextFont);
+    mutateSelectedObject((o) => {
+      o.set('fontFamily', nextFont);
+      if (typeof o.initDimensions === 'function') o.initDimensions();
+    }, true);
   }
 
   function duplicateSelectedObject() {
@@ -931,8 +1050,8 @@
     const curBg = slides[activeSlideIndex] ? slides[activeSlideIndex].bg : '#06142B';
     const txtColor = isLightBackground() ? '#06142B' : '#F5FAFF';
     const fresh = createSlideFromSpec(curBg, [
-      makeTextObj({ left: 70, top: 56, width: 820, text: 'Slide Title', fontSize: 38, fontWeight: 'bold', fill: txtColor }),
-      makeTextObj({ left: 70, top: 145, width: 820, text: '• Key point one\n• Key point two\n• Key point three', fontSize: 22, fill: txtColor, lineHeight: 1.5 })
+      makeTextObj({ left: 70, top: 56, width: 820, text: 'Slide Title', fontFamily: 'Calibri', fontSize: 38, fontWeight: 'bold', fill: txtColor }),
+      makeTextObj({ left: 70, top: 145, width: 820, text: '• Key point one\n• Key point two\n• Key point three', fontFamily: 'Calibri', fontSize: 22, fill: txtColor, lineHeight: 1.5 })
     ]);
     const insertAt = activeSlideIndex + 1;
     slides.splice(insertAt, 0, fresh);
@@ -1047,18 +1166,16 @@
   }
 
   // =========================================================================
-  // Real .PPTX Export (PptxGenJS) & High-Res 16:9 PDF Export
+  // Real .PPTX Export (PptxGenJS with Office Font Mapping)
   // =========================================================================
 
   function mapPptxFont(fabricFont, text) {
     if (/[\u1200-\u137F\u1380-\u139F\u2D80-\u2DDF]/.test(text || '')) {
       return 'Noto Sans Ethiopic';
     }
-    const f = String(fabricFont || '').toLowerCase();
-    if (f.includes('georgia') || f.includes('serif')) return 'Georgia';
-    if (f.includes('mono') || f.includes('courier')) return 'Courier New';
-    if (f.includes('sans')) return 'Calibri';
-    return 'Noto Sans Ethiopic';
+    const norm = normalizeSlideFontName(fabricFont);
+    const match = SLIDE_FONT_OPTIONS.find((opt) => opt.value === norm);
+    return match ? match.pptxName : 'Calibri';
   }
 
   async function buildRealPptxBytes() {
@@ -1191,7 +1308,7 @@
   }
 
   // =========================================================================
-  // Real .PPTX Import via JSZip (Extracts Slides, Text Boxes, Colors & Images)
+  // Real .PPTX Import via JSZip (Slides, Fonts, Shapes, Colors & Images)
   // =========================================================================
 
   async function importPptxBytes(bytes) {
@@ -1201,7 +1318,6 @@
     const zip = await global.JSZip.loadAsync(bytes);
     const parser = new DOMParser();
 
-    // Detect slide dimensions from ppt/presentation.xml (default 10" x 5.625" in EMUs)
     let slideEmuW = 9144000;
     let slideEmuH = 5143500;
     const presEntry = zip.file('ppt/presentation.xml');
@@ -1221,7 +1337,6 @@
     const scaleX = LOGICAL_W / slideEmuW;
     const scaleY = LOGICAL_H / slideEmuH;
 
-    // Collect and numerically sort slide files (slide1.xml, slide2.xml, ...)
     const slidePaths = Object.keys(zip.files)
       .filter((p) => /^ppt\/slides\/slide\d+\.xml$/i.test(p))
       .sort((a, b) => {
@@ -1240,7 +1355,6 @@
       const xmlStr = await zip.file(slidePath).async('string');
       const doc = parser.parseFromString(xmlStr, 'application/xml');
 
-      // Load relationships for embedded images
       const relMap = {};
       const fileName = slidePath.split('/').pop();
       const relEntry = zip.file(`ppt/slides/_rels/${fileName}.rels`);
@@ -1253,7 +1367,6 @@
         });
       }
 
-      // Extract slide background color if present
       let bg = '#FFFFFF';
       const bgNode = doc.getElementsByTagNameNS('*', 'bg')[0];
       if (bgNode) {
@@ -1314,30 +1427,76 @@
         const top = off ? Math.round(parseInt(off.getAttribute('y') || '0', 10) * scaleY) : 60;
         const width = extNode ? Math.max(80, Math.round(parseInt(extNode.getAttribute('cx') || '0', 10) * scaleX)) : 780;
         const height = extNode ? Math.max(30, Math.round(parseInt(extNode.getAttribute('cy') || '0', 10) * scaleY)) : 80;
+        const rotAttr = xfrm ? parseInt(xfrm.getAttribute('rot') || '0', 10) : 0;
+        const angle = rotAttr ? Math.round(rotAttr / 60000) : 0;
 
-        // Optional shape background fill
         const spPr = sp.getElementsByTagNameNS('*', 'spPr')[0];
         if (spPr) {
           const solidFill = spPr.getElementsByTagNameNS('*', 'solidFill')[0];
           const fillClr = solidFill ? solidFill.getElementsByTagNameNS('*', 'srgbClr')[0] : null;
-          if (fillClr && fillClr.getAttribute('val')) {
-            objects.push(makeRectObj({
-              left,
-              top,
-              width,
-              height,
-              fill: '#' + fillClr.getAttribute('val').toUpperCase()
-            }));
+          const lnNode = spPr.getElementsByTagNameNS('*', 'ln')[0];
+          const lnClr = lnNode ? lnNode.getElementsByTagNameNS('*', 'srgbClr')[0] : null;
+          const prstGeom = spPr.getElementsByTagNameNS('*', 'prstGeom')[0];
+          const prst = prstGeom ? String(prstGeom.getAttribute('prst') || 'rect') : 'rect';
+
+          const fillHex = (fillClr && fillClr.getAttribute('val')) ? '#' + fillClr.getAttribute('val').toUpperCase() : null;
+          const strokeHex = (lnClr && lnClr.getAttribute('val')) ? '#' + lnClr.getAttribute('val').toUpperCase() : null;
+          const strokeW = strokeHex ? Math.max(1, Math.round((parseInt((lnNode && lnNode.getAttribute('w')) || '19050', 10)) / 9525)) : 0;
+
+          if (fillHex || strokeHex) {
+            if (prst === 'ellipse') {
+              objects.push({
+                type: 'ellipse',
+                version: '5.3.0',
+                left,
+                top,
+                rx: Math.max(10, Math.round(width / 2)),
+                ry: Math.max(10, Math.round(height / 2)),
+                fill: fillHex || 'transparent',
+                stroke: strokeHex,
+                strokeWidth: strokeW,
+                angle
+              });
+            } else if (prst === 'triangle') {
+              objects.push({
+                type: 'triangle',
+                version: '5.3.0',
+                left,
+                top,
+                width,
+                height,
+                fill: fillHex || 'transparent',
+                stroke: strokeHex,
+                strokeWidth: strokeW,
+                angle
+              });
+            } else {
+              const isRound = prst === 'roundRect';
+              objects.push(makeRectObj({
+                left,
+                top,
+                width,
+                height,
+                fill: fillHex || 'transparent',
+                stroke: strokeHex,
+                strokeWidth: strokeW,
+                rx: isRound ? 16 : 0,
+                ry: isRound ? 16 : 0,
+                angle
+              }));
+            }
           }
         }
 
-        // Extract paragraphs & text runs
         const txBody = sp.getElementsByTagNameNS('*', 'txBody')[0];
         if (!txBody) continue;
         const pNodes = Array.from(txBody.getElementsByTagNameNS('*', 'p'));
         const lines = [];
         let detectedSize = 22;
         let detectedBold = false;
+        let detectedItalic = false;
+        let detectedUnderline = false;
+        let detectedFont = 'Calibri';
         let detectedColor = (bg === '#06142B' || bg === '#0C2144' || bg === '#000000') ? '#F5FAFF' : '#06142B';
         let detectedAlign = 'left';
 
@@ -1357,6 +1516,14 @@
             const sz = parseInt(rPr.getAttribute('sz') || '0', 10);
             if (sz > 0) detectedSize = Math.max(12, Math.min(72, Math.round((sz / 100) * 1.33)));
             if (rPr.getAttribute('b') === '1') detectedBold = true;
+            if (rPr.getAttribute('i') === '1') detectedItalic = true;
+            const uAttr = rPr.getAttribute('u');
+            if (uAttr && uAttr !== 'none') detectedUnderline = true;
+
+            const latin = rPr.getElementsByTagNameNS('*', 'latin')[0];
+            if (latin && latin.getAttribute('typeface')) {
+              detectedFont = normalizeSlideFontName(latin.getAttribute('typeface'));
+            }
             const clr = rPr.getElementsByTagNameNS('*', 'srgbClr')[0];
             if (clr && clr.getAttribute('val')) {
               detectedColor = '#' + clr.getAttribute('val').toUpperCase();
@@ -1371,8 +1538,11 @@
             top,
             width,
             text: fullText,
+            fontFamily: detectedFont,
             fontSize: detectedSize,
             fontWeight: detectedBold ? 'bold' : 'normal',
+            fontStyle: detectedItalic ? 'italic' : 'normal',
+            underline: detectedUnderline,
             fill: detectedColor,
             textAlign: detectedAlign
           }));
@@ -1645,7 +1815,7 @@
 
     // Tab 2: Style & Layer
     $('sl-prop-font').addEventListener('change', (e) => {
-      mutateSelectedObject((o) => o.set('fontFamily', e.target.value), true);
+      applyFontToSelectedObject(e.target.value);
     });
     $('sl-prop-size').addEventListener('change', (e) => {
       mutateSelectedObject((o) => o.set('fontSize', parseInt(e.target.value, 10)), true);
@@ -1779,6 +1949,9 @@
       undoStack = [];
       redoStack = [];
       presenterOpen = false;
+
+      injectSlideOfficeFontsOnce();
+      populateSlideFontDropdown();
 
       if (global.MicahI18n) {
         global.MicahI18n.applyToDOM(rootEl);
