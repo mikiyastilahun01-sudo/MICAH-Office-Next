@@ -374,7 +374,7 @@ public class ScannerManager {
                 InputImage inputImage = InputImage.fromBitmap(bmp, 0);
                 Text result = Tasks.await(textRecognizer.process(inputImage));
 
-                List> blocks = new ArrayList<>();
+                List<Object> blocks = new ArrayList<>();
                 for (Text.TextBlock block : result.getTextBlocks()) {
                     Map<String, Object> b = new HashMap<>();
                     b.put("text", block.getText());
@@ -415,7 +415,7 @@ public class ScannerManager {
                 int to = Math.max(from, endPage);
                 int totalToProcess = (to - from) + 1;
 
-                List> pageTexts = new ArrayList<>(totalToProcess);
+                List<Object> pageTexts = new ArrayList<>(totalToProcess);
                 StringBuilder combined = new StringBuilder();
 
                 for (int i = from; i <= to; i++) {
