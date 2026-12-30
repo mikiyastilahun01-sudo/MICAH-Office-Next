@@ -2628,7 +2628,7 @@
       $('xl-panel-data').classList.toggle('hidden', target !== 'data');
     });
 
-    // Format Tab (including Borders, Wrap Text & Quick Chart)
+     // Format Tab (including Borders, Wrap Text & Quick Chart)
     $('xl-fmt-bold').addEventListener('click', () => {
       const cur = activeSheet().styles[styleKey(selAnchor.r, selAnchor.c)] || {};
       const next = !cur.bold;
@@ -2664,4 +2664,340 @@
       const color = e.target.value;
       updateRangeStyles((st) => { st.color = color; });
     });
-    $('xl
+    $('xl-fmt-bg').addEventListener('change', (e) => {
+      const bg = e.target.value;
+      updateRangeStyles((st) => { st.bg = bg; });
+    });
+    $('xl-btn-clear-bg').addEventListener('click', () => {
+      updateRangeStyles((st) => { delete st.bg; });
+    });
+
+    rootEl.querySelectorAll('.xl-btn[data-xl-align]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const align = btn.getAttribute('data-xl-align');
+        updateRangeStyles((st) => { st.align = align; });
+      });
+    });
+
+    $('xl-fmt-num').addEventListener('change', (e) => {
+      const numFmt = e.target.value;
+      updateRangeStyles((st) => {
+        if (numFmt === 'general') delete st.numFmt;
+        else st.numFmt = numFmt;
+      });
+    });
+
+    $('xl-btn-clear-fmt').addEventListener('click', () => {
+      updateRangeStyles((st) => { Object.keys(st).forEach((k) => delete st[k]); });
+    });
+
+    // Data & Grid Tab
+    $('xl-btn-merge').addEventListener('click', toggleMergeSelection);
+    $('xl-btn-freeze-row').addEventListener('click', () => {
+      const sh = activeSheet();
+      pushUndoSnapshot();
+      sh.freezeRow1 = !sh.freezeRow1;
+      renderGrid();
+      syncToolbarAndFormulaBar();
+    });
+    $('xl-btn-freeze-col').addEventListener('click', () => {
+      const sh = activeSheet();
+      pushUndoSnapshot();
+      sh.freezeColA = !sh.freezeColA;
+      renderGrid();
+      syncToolbarAndFormulaBar();
+    });
+    $('xl-btn-sort-asc').addEventListener('click', () => sortActiveColumn(true));
+    $('xl-btn-sort-desc').addEventListener('click', () => sortActiveColumn(false));
+
+    $('xl-filter-input').addEventListener('input', (e) => {
+      const sh = activeSheet();
+      const q = e.target.value || '';
+      sh.filterQuery = q;
+      sh.filterCol = q ? selAnchor.c : -1;
+      if (vScrollHost) vScrollHost.scrollTop = 0;
+      renderGrid();
+      syncToolbarAndFormulaBar();
+    });
+    $('xl-btn-filter-clear').addEventListener('click', () => {
+      const sh = activeSheet();
+      sh.filterQuery = '';
+      sh.filterCol = -1;
+      $('xl-filter-input').value = '';
+      if (vScrollHost) vScrollHost.scrollTop = 0;
+      renderGrid();
+      syncToolbarAndFormulaBar();
+    });
+
+    $('xl-btn-ins-row').addEventListener('click', insertRowAtActive);
+    $('xl-btn-del-row').addEventListener('click', deleteRowAtActive);
+    $('xl-btn-ins-col').addEventListener('click', insertColAtActive);
+    $('xl-btn-del-col').addEventListener('click', deleteColAtActive);
+    $('xl-btn-more-rows').addEventListener('click', () => {
+      const sh = activeSheet();
+      ensureSheetDimensions(sh, sh.rows + 25, sh.cols);
+      rebuildHyperFormula();
+      renderAll();
+      global.MicahApp.toast(`Expanded to ${sh.rows} rows`, 'success', 1400);
+    });
+    $('xl-btn-more-cols').addEventListener('click', () => {
+      const sh = activeSheet();
+      ensureSheetDimensions(sh, sh.rows, sh.cols + 5);
+      rebuildHyperFormula();
+      renderAll();
+      global.MicahApp.toast(`Expanded to ${sh.cols} columns`, 'success', 1400);
+    });
+
+    // Formula Bar & Address Jump
+    $('xl-cell-ref').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const range = parseRangeRef(e.target.value);
+      if (!range) {
+        global.MicahApp.toast('Invalid cell or range (use e.g. A1 or A1:C5)', 'error');
+        syncToolbarAndFormulaBar();
+        return;
+      }
+      const sh = activeSheet();
+      if (range.r2 >= sh.rows || range.c2 >= sh.cols) {
+        ensureSheetDimensions(sh, Math.max(sh.rows, range.r2 + 5), Math.max(sh.cols, range.c2 + 2));
+        rebuildHyperFormula();
+      }
+      selAnchor = { r: range.r1, c: range.c1 };
+      selFocus = { r: range.r2, c: range.c2 };
+      renderGrid();
+      syncToolbarAndFormulaBar();
+      scrollToCell(range.r1, range.c1);
+    });
+
+    $('xl-formula-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitFormulaInput(true);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        syncToolbarAndFormulaBar();
+      }
+    });
+    $('xl-btn-commit').addEventListener('click', () => commitFormulaInput(false));
+    $('xl-btn-cancel-edit').addEventListener('click', () => syncToolbarAndFormulaBar());
+
+    // Formula Library Modal
+    $('xl-btn-fx').addEventListener('click', openFxModal);
+    $('xl-fx-close').addEventListener('click', closeFxModal);
+    $('xl-fx-modal').addEventListener('click', (e) => { if (e.target === $('xl-fx-modal')) closeFxModal(); });
+    $('xl-fx-search').addEventListener('input', (e) => renderFormulaList(e.target.value));
+    $('xl-fx-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('.xl-fx-item[data-fx-syntax]');
+      if (!btn) return;
+      const syntax = btn.getAttribute('data-fx-syntax');
+      closeFxModal();
+      const fInput = $('xl-formula-input');
+      if (fInput) { fInput.value = syntax; fInput.focus(); }
+    });
+    // Offline Chart Studio Modal Events
+    if ($('xl-chart-close')) $('xl-chart-close').addEventListener('click', closeChartModal);
+    if ($('xl-chart-modal')) {
+      $('xl-chart-modal').addEventListener('click', (e) => {
+        const typeBtn = e.target.closest('[data-chart-type]');
+        if (typeBtn) {
+          chartState.type = typeBtn.getAttribute('data-chart-type');
+          rootEl.querySelectorAll('[data-chart-type]').forEach((el) => el.classList.toggle('active', el === typeBtn));
+          renderChartCanvas();
+          return;
+        }
+        if (e.target === $('xl-chart-modal')) closeChartModal();
+      });
+    }
+    if ($('xl-chart-theme')) {
+      $('xl-chart-theme').addEventListener('click', () => {
+        chartState.theme = chartState.theme === 'dark' ? 'light' : 'dark';
+        $('xl-chart-theme').textContent = chartState.theme === 'dark' ? 'Theme: Dark' : 'Theme: Light';
+        renderChartCanvas();
+      });
+    }
+    if ($('xl-chart-title')) {
+      $('xl-chart-title').addEventListener('input', (e) => {
+        chartState.title = e.target.value;
+        renderChartCanvas();
+      });
+    }
+    if ($('xl-chart-save-png')) $('xl-chart-save-png').addEventListener('click', () => exportChartPng(false));
+    if ($('xl-chart-share-png')) $('xl-chart-share-png').addEventListener('click', () => exportChartPng(true));
+
+    // Grid Table Interaction
+    const table = $('xl-grid-table');
+    table.addEventListener('pointerdown', (e) => {
+      const td = e.target.closest('td.xl-cell');
+      if (!td || inlineEditing) return;
+      longPressFired = false;
+      const r = Number(td.getAttribute('data-r'));
+      const c = Number(td.getAttribute('data-c'));
+      if (longPressTimer) clearTimeout(longPressTimer);
+      longPressTimer = setTimeout(() => {
+        longPressFired = true;
+        selectCell(r, c, true);
+        global.MicahApp.toast(
+          `Range ${cellAddress(Math.min(selAnchor.r, r), Math.min(selAnchor.c, c))}:${cellAddress(Math.max(selAnchor.r, r), Math.max(selAnchor.c, c))}`,
+          'info',
+          1300
+        );
+      }, 420);
+    });
+
+    const clearLongPress = () => {
+      if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+    };
+    table.addEventListener('pointerup', clearLongPress);
+    table.addEventListener('pointercancel', clearLongPress);
+    table.addEventListener('pointermove', clearLongPress);
+
+    table.addEventListener('click', (e) => {
+      if (longPressFired) { longPressFired = false; return; }
+      if (inlineEditing) return;
+
+      const corner = e.target.closest('th[data-corner]');
+      if (corner) {
+        const sh = activeSheet();
+        selAnchor = { r: 0, c: 0 };
+        selFocus = { r: sh.rows - 1, c: sh.cols - 1 };
+        renderGrid();
+        syncToolbarAndFormulaBar();
+        return;
+      }
+
+      const colHdr = e.target.closest('th[data-col-hdr]');
+      if (colHdr) {
+        const sh = activeSheet();
+        const c = Number(colHdr.getAttribute('data-col-hdr'));
+        selAnchor = { r: 0, c };
+        selFocus = { r: sh.rows - 1, c };
+        renderGrid();
+        syncToolbarAndFormulaBar();
+        return;
+      }
+
+      const rowHdr = e.target.closest('th[data-row-hdr]');
+      if (rowHdr) {
+        const sh = activeSheet();
+        const r = Number(rowHdr.getAttribute('data-row-hdr'));
+        selAnchor = { r, c: 0 };
+        selFocus = { r, c: sh.cols - 1 };
+        renderGrid();
+        syncToolbarAndFormulaBar();
+        return;
+      }
+
+      const td = e.target.closest('td.xl-cell');
+      if (!td) return;
+      const r = Number(td.getAttribute('data-r'));
+      const c = Number(td.getAttribute('data-c'));
+      const now = Date.now();
+
+      if (e.shiftKey) { selectCell(r, c, true); return; }
+
+      if (lastTapCell.r === r && lastTapCell.c === c && (now - lastTapCell.time) < 420) {
+        lastTapCell = { r: -1, c: -1, time: 0 };
+        startInlineCellEdit(td);
+        return;
+      }
+
+      lastTapCell = { r, c, time: now };
+      selectCell(r, c, false);
+    });
+    // Multi-Sheet Tabs Bar
+    $('xl-btn-add-sheet').addEventListener('click', addNewSheet);
+    $('xl-btn-rename-sheet').addEventListener('click', renameActiveSheet);
+    $('xl-btn-del-sheet').addEventListener('click', deleteActiveSheet);
+    $('xl-sheets-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('.xl-sheet-tab[data-sheet-idx]');
+      if (!btn) return;
+      switchSheet(Number(btn.getAttribute('data-sheet-idx')));
+    });
+
+    // File Actions Modal
+    $('xl-file-close').addEventListener('click', closeFileModal);
+    $('xl-file-modal').addEventListener('click', (e) => { if (e.target === $('xl-file-modal')) closeFileModal(); });
+    $('xl-act-new').addEventListener('click', createNewBlankWorkbook);
+    $('xl-act-open').addEventListener('click', pickAndOpenSpreadsheet);
+    $('xl-act-save').addEventListener('click', () => saveWorkbook(false));
+    $('xl-act-saveas').addEventListener('click', () => saveWorkbook(true));
+    $('xl-act-export-csv').addEventListener('click', exportActiveSheetCsv);
+    $('xl-act-print').addEventListener('click', printSpreadsheetPdf);
+    $('xl-act-share').addEventListener('click', shareAsXlsx);
+  }
+
+  global.MicahApp.registerModule('excel', {
+    async mount(containerEl, options = {}) {
+      rootEl = containerEl;
+      currentFileUri = '';
+      currentFileExt = 'xlsx';
+      currentCanWrite = false;
+      draftId = options.resumeDraftId || 'excel_active';
+      isDirty = false;
+      inlineEditing = false;
+      undoStack = [];
+      redoStack = [];
+
+      if (global.MicahI18n) {
+        global.MicahI18n.applyToDOM(rootEl);
+      }
+
+      injectExcelProUI();
+      wireUIEvents();
+      attachVirtualScroll();
+
+      if (options.openFile) {
+        applyTemplate('blank');
+        renderAll();
+        await openExternalSpreadsheet(options.openFile);
+      } else if (options.resumeDraftId) {
+        const ok = await restoreExcelDraft(options.resumeDraftId);
+        if (!ok) { applyTemplate('blank'); renderAll(); }
+      } else if (options.templateId) {
+        applyTemplate(options.templateId);
+        renderAll();
+      } else {
+        applyTemplate('blank');
+        renderAll();
+      }
+    },
+
+    async unmount() {
+      closeChartModal();
+      detachVirtualScroll();
+      if (autosaveTimer) { clearTimeout(autosaveTimer); autosaveTimer = null; }
+      if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+      if (isDirty) await persistDraftNow();
+      destroyHyperFormula();
+      rootEl = null;
+    },
+
+    onAppPause() {
+      if (isDirty) persistDraftNow();
+    },
+
+    hasUnsavedChanges() {
+      return isDirty;
+    },
+
+    onBack() {
+      const chartModal = $('xl-chart-modal');
+      if (chartModal && !chartModal.classList.contains('hidden')) {
+        closeChartModal();
+        return true;
+      }
+      const fxModal = $('xl-fx-modal');
+      if (fxModal && !fxModal.classList.contains('hidden')) {
+        closeFxModal();
+        return true;
+      }
+      const fileModal = $('xl-file-modal');
+      if (fileModal && !fileModal.classList.contains('hidden')) {
+        closeFileModal();
+        return true;
+      }
+      return false;
+    }
+  });
+})(window);
