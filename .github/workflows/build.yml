@@ -33,6 +33,7 @@ jobs:
             "$VENDOR_DIR/quill" \
             "$VENDOR_DIR/mammoth" \
             "$VENDOR_DIR/docx" \
+            "$VENDOR_DIR/docx-preview" \
             "$VENDOR_DIR/jszip" \
             "$VENDOR_DIR/sheetjs" \
             "$VENDOR_DIR/hyperformula" \
@@ -67,6 +68,22 @@ jobs:
             echo "OK: $dest (${size} bytes)"
           }
 
+          download_optional_font() {
+            local url="$1"
+            local dest="$2"
+            echo "Downloading font: $url -> $dest"
+            if curl -fsSL --retry 2 --retry-delay 2 --connect-timeout 20 "$url" -o "$dest"; then
+              local size
+              size=$(wc -c < "$dest")
+              if [ "$size" -ge 1024 ] && ! head -c 64 "$dest" | tr -d '\0' | grep -qiE "<!doctype|<html"; then
+                echo "OK FONT: $dest (${size} bytes)"
+                return 0
+              fi
+            fi
+            rm -f "$dest"
+            echo "WARN: Optional font skipped ($url)"
+          }
+
           # Word / DOCX Engines
           download_and_verify \
             "https://cdn.jsdelivr.net/npm/quill@2.0.2/dist/quill.js" \
@@ -83,6 +100,10 @@ jobs:
           download_and_verify \
             "https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js" \
             "$VENDOR_DIR/docx/docx.umd.js"
+
+          download_and_verify \
+            "https://cdn.jsdelivr.net/npm/docx-preview@0.3.3/dist/docx-preview.min.js" \
+            "$VENDOR_DIR/docx-preview/docx-preview.min.js"
 
           download_and_verify \
             "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" \
@@ -114,6 +135,51 @@ jobs:
           download_and_verify \
             "https://cdn.jsdelivr.net/gh/openmaptiles/fonts@master/noto-sans/NotoSansEthiopic-Bold.ttf" \
             "$FONT_DIR/NotoSansEthiopic-Bold.ttf"
+
+          # Metric-Compatible Offline English Office Fonts
+          # Tinos -> Times New Roman | Carlito -> Calibri | Arimo -> Arial
+          # Caladea -> Cambria | Gelasio -> Georgia | Courier Prime -> Courier New
+          download_optional_font \
+            "https://cdn.jsdelivr.net/npm/@fontsource/tinos/files/tinos-latin-400-normal.woff2" \
+            "$FONT_DIR/Tinos-Regular.woff2"
+          download_optional_font \
+            "https://cdn.jsdelivr.net/npm/@fontsource/tinos/files/tinos-latin-700-normal.woff2" \
+            "$FONT_DIR/Tinos-Bold.woff2"
+
+          download_optional_font \
+            "https://cdn.jsdelivr.net/npm/@fontsource/carlito/files/carlito-latin-400-normal.woff2" \
+            "$FONT_DIR/Carlito-Regular.woff2"
+          download_optional_font \
+            "https://cdn.jsdelivr.net/npm/@fontsource/carlito/files/carlito-latin-700-normal.woff2" \
+            "$FONT_DIR/Carlito-Bold.woff2"
+
+          download_optional_font \
+            "https://cdn.jsdelivr.net/npm/@fontsource/arimo/files/arimo-latin-400-normal.woff2" \
+            "$FONT_DIR/Arimo-Regular.woff2"
+          download_optional_font \
+            "https://cdn.jsdelivr.net/npm/@fontsource/arimo/files/arimo-latin-700-normal.woff2" \
+            "$FONT_DIR/Arimo-Bold.woff2"
+
+          download_optional_font \
+            "https://cdn.jsdelivr.net/npm/@fontsource/caladea/files/caladea-latin-400-normal.woff2" \
+            "$FONT_DIR/Caladea-Regular.woff2"
+          download_optional_font \
+            "https://cdn.jsdelivr.net/npm/@fontsource/caladea/files/caladea-latin-700-normal.woff2" \
+            "$FONT_DIR/Caladea-Bold.woff2"
+
+          download_optional_font \
+            "https://cdn.jsdelivr.net/npm/@fontsource/gelasio/files/gelasio-latin-400-normal.woff2" \
+            "$FONT_DIR/Gelasio-Regular.woff2"
+          download_optional_font \
+            "https://cdn.jsdelivr.net/npm/@fontsource/gelasio/files/gelasio-latin-700-normal.woff2" \
+            "$FONT_DIR/Gelasio-Bold.woff2"
+
+          download_optional_font \
+            "https://cdn.jsdelivr.net/npm/@fontsource/courier-prime/files/courier-prime-latin-400-normal.woff2" \
+            "$FONT_DIR/CourierPrime-Regular.woff2"
+          download_optional_font \
+            "https://cdn.jsdelivr.net/npm/@fontsource/courier-prime/files/courier-prime-latin-700-normal.woff2" \
+            "$FONT_DIR/CourierPrime-Bold.woff2"
 
           # Tesseract Fast Offline OCR Models (Amharic/Ethiopic + English)
           download_and_verify \
