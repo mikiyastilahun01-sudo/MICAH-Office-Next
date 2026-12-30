@@ -1,8 +1,8 @@
 /**
  * MICAH Office Next — Unified Async Native Bridge
  * Connects JS office studios to FileBridge, PdfNativeBridge, and ScannerManager
- * with chunked 100MB+ binary streaming, offline camera fallback, bilingual OCR,
- * and event dispatching.
+ * with chunked 100MB+ binary streaming, multi-photo gallery batch import,
+ * offline camera fallback, bilingual OCR, and event dispatching.
  */
 (function (global) {
   'use strict';
@@ -201,6 +201,16 @@
         'MicahFileBridge',
         'pickImageFromGallery',
         [maxDimension],
+        0
+      );
+    },
+
+    pickMultipleImagesFromGallery(maxDimension = 2000, maxCount = 50) {
+      return invokeNative(
+        global.MicahFileBridge,
+        'MicahFileBridge',
+        'pickMultipleImagesFromGallery',
+        [maxDimension, maxCount],
         0
       );
     },
