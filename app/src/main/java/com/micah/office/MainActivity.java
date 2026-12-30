@@ -20,7 +20,9 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.SystemBarStyle;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
@@ -34,7 +36,7 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Modular WebView Host Activity for MICAH Office Next.
- * Strictly responsible for offline WebView setup, WebViewAssetLoader routing,
+ * Strictly responsible for API 36 Edge-to-Edge setup, offline WebViewAssetLoader routing,
  * native bridge registration, window insets, back-button routing, and Open-With intent forwarding.
  */
 public class MainActivity extends AppCompatActivity {
@@ -55,6 +57,12 @@ public class MainActivity extends AppCompatActivity {
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
+        // Android 15/16 (API 35/36) compliant Edge-to-Edge with light system icons on Midnight Navy
+        EdgeToEdge.enable(
+                this,
+                SystemBarStyle.dark(Color.TRANSPARENT),
+                SystemBarStyle.dark(Color.TRANSPARENT)
+        );
         super.onCreate(savedInstanceState);
 
         // Root container matching Midnight Navy brand background so startup has zero white flash
@@ -65,10 +73,12 @@ public class MainActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT
         ));
 
-        // Keep WebView safely inside system bars and smoothly resize above the soft keyboard
+        // Keep WebView safely inside system bars, camera cutouts, and smoothly resize above keyboard
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
             Insets insets = windowInsets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime()
+                    WindowInsetsCompat.Type.systemBars()
+                            | WindowInsetsCompat.Type.displayCutout()
+                            | WindowInsetsCompat.Type.ime()
             );
             view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
             return WindowInsetsCompat.CONSUMED;
@@ -83,6 +93,7 @@ public class MainActivity extends AppCompatActivity {
         ));
         root.addView(webView);
         setContentView(root);
+        ViewCompat.requestApplyInsets(root);
 
         // Configure offline WebViewAssetLoader for /assets/
         assetLoader = new WebViewAssetLoader.Builder()
@@ -146,10 +157,21 @@ public class MainActivity extends AppCompatActivity {
 
                 // Serve all bundled app assets strictly from local APK assets
                 if (APP_ORIGIN_HOST.equalsIgnoreCase(host)) {
+                    String path = url.getPath();
+                    if ("/favicon.ico".equalsIgnoreCase(path)) {
+                        return new WebResourceResponse(
+                                "image/x-icon",
+                                null,
+                                204,
+                                "No Content",
+                                null,
+                                new ByteArrayInputStream(new byte[0])
+                        );
+                    }
                     WebResourceResponse assetResponse = assetLoader.shouldInterceptRequest(url);
                     if (assetResponse == null) {
                         FileBridge.recordNativeLog(webView, mainHandler, "ERROR", TAG,
-                                "Missing local asset: " + url.getPath());
+                                "Missing local asset: " + path);
                     }
                     return assetResponse;
                 }
@@ -192,6 +214,9 @@ public class MainActivity extends AppCompatActivity {
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 super.onReceivedError(view, request, error);
                 String url = request != null && request.getUrl() != null ? request.getUrl().toString() : "unknown";
+                if (url.endsWith("/favicon.ico")) {
+                    return;
+                }
                 String desc = error != null && error.getDescription() != null ? error.getDescription().toString() : "error";
                 FileBridge.recordNativeLog(webView, mainHandler, "ERROR", TAG,
                         "WebView load error on " + url + ": " + desc);
@@ -202,7 +227,10 @@ public class MainActivity extends AppCompatActivity {
                 FileBridge.recordNativeLog(webView, mainHandler, "ERROR", TAG,
                         "WebView render process crashed (didCrash=" + detail.didCrash() + "). Reloading shell.");
                 if (webView != null) {
-                    webView.reload();
+                    try {
+                        webView.loadUrl(ENTRY_URL);
+                    } catch (Throwable ignored) {
+                    }
                 }
                 return true;
             }
