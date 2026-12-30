@@ -1,9 +1,9 @@
 /**
  * MICAH Office Next — Scan Studio Module
  * Integrates Google ML Kit Document Scanner with automatic Offline Camera fallback,
- * Gallery Import, interactive touch Crop/Rotate/Filter canvas editor,
- * Bilingual Offline OCR (Amharic/Ethiopic + English via Tesseract & ML Kit),
- * and PDF/Image export.
+ * Batch Multi-Photo Gallery Import (up to 50 photos at once), interactive touch
+ * Crop/Rotate/Filter canvas editor, Bilingual Offline OCR (Amharic/Ethiopic + English),
+ * and multi-page PDF / High-Res Image export.
  */
 (function (global) {
   'use strict';
@@ -15,10 +15,10 @@
         'scan.btnScan': 'Scan',
         'scan.btnGallery': 'Gallery',
         'scan.emptyTitle': 'Document Scanner & Bilingual OCR',
-        'scan.emptyDesc': 'Auto edge detection, offline camera fallback, perspective crop, shadow removal, filters, multi-page PDF and offline Amharic/English OCR.',
+        'scan.emptyDesc': 'Auto edge detection, offline camera fallback, multi-photo gallery import, crop, shadow removal, filters, multi-page PDF and offline Amharic/English OCR.',
         'scan.startCamera': 'Start ML Kit Scan',
         'scan.offlineCamera': 'Offline Camera',
-        'scan.importGallery': 'Import from Gallery',
+        'scan.importGallery': 'Import Photos (Multi)',
         'scan.editPage': 'Crop & Filter',
         'scan.ocrPage': 'OCR Text',
         'scan.ocrAll': 'OCR All',
@@ -60,10 +60,10 @@
         'scan.btnScan': 'ስካን',
         'scan.btnGallery': 'ጋለሪ',
         'scan.emptyTitle': 'የሰነድ ስካነር እና የአማርኛ/እንግሊዝኛ OCR',
-        'scan.emptyDesc': 'ራስ-ሰር ጠርዝ መለየት፣ የOffline ካሜራ አማራጭ፣ መቁረጥ፣ ጥላ ማጥፋት፣ ፊልተሮች፣ ባለብዙ ገጽ PDF እና ያለ ኢንተርኔት አማርኛ/እንግሊዝኛ OCR።',
+        'scan.emptyDesc': 'ራስ-ሰር ጠርዝ መለየት፣ የOffline ካሜራ አማራጭ፣ ብዙ ፎቶ በአንዴ ማስገባት፣ መቁረጥ፣ ፊልተሮች፣ ባለብዙ ገጽ PDF እና ያለ ኢንተርኔት አማርኛ/እንግሊዝኛ OCR።',
         'scan.startCamera': 'በML Kit ስካን ጀምር',
         'scan.offlineCamera': 'Offline ካሜራ',
-        'scan.importGallery': 'ከጋለሪ አስገባ',
+        'scan.importGallery': 'ፎቶዎች ከጋለሪ (ብዙ)',
         'scan.editPage': 'ቁረጥ እና ፊልተር',
         'scan.ocrPage': 'ጽሑፍ አውጣ (OCR)',
         'scan.ocrAll': 'ሁሉንም OCR',
@@ -110,6 +110,10 @@
   let isDirty = false;
   let draftId = 'scan_active';
   let draftSaveTimer = null;
+
+  // Multi-photo gallery import progress state
+  let galleryProgressUnsub = null;
+  let galleryImporting = false;
 
   // OCR language & metadata state
   let currentOcrLang = 'amh+eng';
@@ -165,56 +169,12 @@
   }
 
   // =========================================================================
-  // Direct Native Bridge Helpers (No bridge.js edit required)
+  // Bilingual OCR Language & Offline Camera Controls
   // =========================================================================
-
-  function ensureNativeCallbackChain() {
-    if (!global.__micahScanLocalPending) {
-      global.__micahScanLocalPending = new Map();
-    }
-    if (global.__micahScanCbHooked) return;
-    const prevCallback = global.__micahNativeCallback;
-    global.__micahNativeCallback = function (reqId, payload) {
-      const pendingMap = global.__micahScanLocalPending;
-      if (reqId && pendingMap && pendingMap.has(reqId)) {
-        const entry = pendingMap.get(reqId);
-        pendingMap.delete(reqId);
-        if (payload && payload.success) {
-          entry.resolve(payload.data);
-        } else {
-          entry.reject(new Error((payload && payload.error) || 'Native scan request failed'));
-        }
-        return;
-      }
-      if (typeof prevCallback === 'function') {
-        prevCallback(reqId, payload);
-      }
-    };
-    global.__micahScanCbHooked = true;
-  }
-
-  function callNativeScanDirect(methodName, args = []) {
-    return new Promise((resolve, reject) => {
-      const nativeScan = global.MicahScanBridge;
-      if (!nativeScan || typeof nativeScan[methodName] !== 'function') {
-        reject(new Error(`Native method ${methodName} is unavailable in this APK build.`));
-        return;
-      }
-      ensureNativeCallbackChain();
-      const reqId = `sc_ext_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      global.__micahScanLocalPending.set(reqId, { resolve, reject });
-      try {
-        nativeScan[methodName](reqId, ...args);
-      } catch (err) {
-        global.__micahScanLocalPending.delete(reqId);
-        reject(err);
-      }
-    });
-  }
 
   function normalizeLang(lang) {
     const clean = String(lang || '').trim().toLowerCase();
-    if (clean === 'amh' || clean === 'am') return 'amh';
+    if (clean === 'amh' || clean === 'am' || clean === 'ethiopic') return 'amh';
     if (clean === 'eng' || clean === 'en') return 'eng';
     return 'amh+eng';
   }
@@ -228,18 +188,20 @@
 
   function syncOcrLanguageFromNative() {
     try {
-      const nativeScan = global.MicahScanBridge;
-      if (nativeScan && typeof nativeScan.getOcrCapabilitiesJson === 'function') {
-        const parsed = JSON.parse(nativeScan.getOcrCapabilitiesJson());
-        if (parsed && typeof parsed === 'object') {
+      const scanApi = global.MicahBridge && global.MicahBridge.scan;
+      if (scanApi && typeof scanApi.getOcrCapabilities === 'function') {
+        const caps = scanApi.getOcrCapabilities();
+        if (caps) {
           ocrCaps = {
-            ethiopicReady: Boolean(parsed.ethiopicReady),
-            offlineCameraReady: Boolean(parsed.offlineCameraReady)
+            ethiopicReady: Boolean(caps.ethiopicReady),
+            offlineCameraReady: Boolean(caps.offlineCameraReady)
           };
-          if (parsed.language) currentOcrLang = normalizeLang(parsed.language);
+          if (caps.language) currentOcrLang = normalizeLang(caps.language);
+          return;
         }
-      } else if (nativeScan && typeof nativeScan.getOcrLanguage === 'function') {
-        currentOcrLang = normalizeLang(nativeScan.getOcrLanguage());
+      }
+      if (scanApi && typeof scanApi.getOcrLanguage === 'function') {
+        currentOcrLang = normalizeLang(scanApi.getOcrLanguage());
       }
     } catch (_) {
       currentOcrLang = 'amh+eng';
@@ -249,9 +211,9 @@
   function setOcrLanguage(lang) {
     currentOcrLang = normalizeLang(lang);
     try {
-      const nativeScan = global.MicahScanBridge;
-      if (nativeScan && typeof nativeScan.setOcrLanguage === 'function') {
-        nativeScan.setOcrLanguage(currentOcrLang);
+      const scanApi = global.MicahBridge && global.MicahBridge.scan;
+      if (scanApi && typeof scanApi.setOcrLanguage === 'function') {
+        scanApi.setOcrLanguage(currentOcrLang);
       }
     } catch (_) {
       // Ignore on older builds
@@ -474,7 +436,7 @@
   }
 
   // =========================================================================
-  // ML Kit Camera Scan, Direct Offline Camera & Gallery Import
+  // ML Kit Camera Scan, Direct Offline Camera & Batch Multi-Photo Gallery Import
   // =========================================================================
 
   function appendCapturedPages(scannedPages, noticeMsg) {
@@ -492,7 +454,11 @@
     activeIndex = startIdx;
     renderWorkspace();
     scheduleDraftSave();
-    global.MicahApp.toast(noticeMsg || `Added ${scannedPages.length} scanned page(s)`, 'success', noticeMsg ? 3200 : 2000);
+    global.MicahApp.toast(
+      noticeMsg || `Added ${scannedPages.length} scanned page(s)`,
+      'success',
+      noticeMsg ? 3200 : 2000
+    );
   }
 
   async function startMlKitScan() {
@@ -506,7 +472,9 @@
         return;
       }
 
-      const notice = res.fallbackCamera ? t('scan.fallbackNotice', 'Switched to Offline Camera — use Crop & Filter to enhance.') : '';
+      const notice = res.fallbackCamera
+        ? t('scan.fallbackNotice', 'Switched to Offline Camera — use Crop & Filter to enhance.')
+        : '';
       appendCapturedPages(scannedPages, notice);
     } catch (err) {
       console.error('ML Kit Document Scanner error:', err);
@@ -516,19 +484,17 @@
 
   async function startOfflineCameraDirect() {
     try {
-      let res;
-      if (global.MicahBridge.scan && typeof global.MicahBridge.scan.startOfflineCameraScan === 'function') {
-        res = await global.MicahBridge.scan.startOfflineCameraScan();
-      } else {
-        res = await callNativeScanDirect('startOfflineCameraScan', []);
-      }
+      const res = await global.MicahBridge.scan.startOfflineCameraScan();
       if (!res || res.cancelled) return;
       const captured = Array.isArray(res.pages) ? res.pages : [];
       if (captured.length === 0) {
         global.MicahApp.toast('No photo captured.', 'info');
         return;
       }
-      appendCapturedPages(captured, t('scan.fallbackNotice', 'Captured with Offline Camera — use Crop & Filter to enhance.'));
+      appendCapturedPages(
+        captured,
+        t('scan.fallbackNotice', 'Captured with Offline Camera — use Crop & Filter to enhance.')
+      );
     } catch (err) {
       console.error('Offline camera error:', err);
       global.MicahApp.toast(err.message || 'Offline camera failed', 'error', 4000);
@@ -536,6 +502,38 @@
   }
 
   async function importFromGallery() {
+    const canMulti = Boolean(
+      global.MicahBridge.file
+      && typeof global.MicahBridge.file.pickMultipleImagesFromGallery === 'function'
+      && global.MicahFileBridge
+      && typeof global.MicahFileBridge.pickMultipleImagesFromGallery === 'function'
+    );
+
+    if (canMulti) {
+      galleryImporting = false;
+      try {
+        const res = await global.MicahBridge.file.pickMultipleImagesFromGallery(2000, 50);
+        if (!res || res.cancelled) return;
+        const imported = Array.isArray(res.pages) ? res.pages : [];
+        if (imported.length === 0) {
+          global.MicahApp.toast('No valid photos were selected.', 'info');
+          return;
+        }
+        const skippedNote = res.skipped > 0 ? ` (${res.skipped} skipped)` : '';
+        appendCapturedPages(imported, `Imported ${imported.length} photo(s)${skippedNote}`);
+      } catch (err) {
+        console.error('Multi-gallery import error:', err);
+        global.MicahApp.toast(err.message || 'Gallery import failed', 'error');
+      } finally {
+        if (galleryImporting) {
+          global.MicahApp.hideLoading();
+          galleryImporting = false;
+        }
+      }
+      return;
+    }
+
+    // Fallback for single-photo picker
     try {
       const res = await global.MicahBridge.file.pickImageFromGallery(2000);
       if (!res || res.cancelled) return;
@@ -972,9 +970,6 @@
     setOcrLanguage(currentOcrLang);
     if (global.MicahBridge.scan && typeof global.MicahBridge.scan.recognizeTextFromImageWithLang === 'function') {
       return await global.MicahBridge.scan.recognizeTextFromImageWithLang(source, currentOcrLang);
-    }
-    if (global.MicahScanBridge && typeof global.MicahScanBridge.recognizeTextFromImageWithLang === 'function') {
-      return await callNativeScanDirect('recognizeTextFromImageWithLang', [source, currentOcrLang]);
     }
     return await global.MicahBridge.scan.recognizeTextFromImage(source);
   }
@@ -1420,6 +1415,7 @@
       origImageObj = null;
       workingCanvas = null;
       lastOcrMeta = null;
+      galleryImporting = false;
 
       syncOcrLanguageFromNative();
       injectOcrAndCameraControls();
@@ -1429,6 +1425,18 @@
       }
 
       wireUIEvents();
+
+      galleryProgressUnsub = global.MicahBridge.on('galleryImportProgress', (prog) => {
+        if (!prog) return;
+        const msg = `Importing photo ${prog.current} / ${prog.total}...`;
+        if (!galleryImporting) {
+          galleryImporting = true;
+          global.MicahApp.showLoading('Importing Photos...', msg, Number(prog.percent || 0));
+        } else {
+          global.MicahApp.updateLoading(msg, Number(prog.percent || 0));
+        }
+      });
+
       renderWorkspace();
 
       if (options.resumeDraftId) {
@@ -1441,6 +1449,11 @@
     },
 
     async unmount() {
+      if (galleryProgressUnsub) {
+        galleryProgressUnsub();
+        galleryProgressUnsub = null;
+      }
+      galleryImporting = false;
       if (draftSaveTimer) {
         clearTimeout(draftSaveTimer);
         draftSaveTimer = null;
