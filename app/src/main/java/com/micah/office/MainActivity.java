@@ -106,7 +106,7 @@ public class MainActivity extends AppCompatActivity {
         // Instantiate modular native bridges (registering ActivityResultLaunchers before STARTED)
         fileBridge = new FileBridge(this, webView);
         pdfBridge = new PdfNativeBridge(this, webView);
-        scannerManager = new ScannerManager(this, webView, pdfBridge);
+        scannerManager = new ScannerManager(this, webView, pdfBridge, fileBridge);
 
         webView.addJavascriptInterface(fileBridge, "MicahFileBridge");
         webView.addJavascriptInterface(pdfBridge, "MicahPdfBridge");
