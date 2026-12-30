@@ -11,6 +11,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
@@ -31,7 +32,6 @@ import androidx.exifinterface.media.ExifInterface;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.reflect.TypeToken;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -42,11 +42,11 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.lang.reflect.Type;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -76,8 +76,18 @@ public class FileBridge {
     private static final int IO_BUFFER_SIZE = 64 * 1024;
     private static final int MAX_LOG_ENTRIES = 300;
 
+    /**
+     * Single-level map alias used in collections and Gson deserialization
+     * to avoid nested generic signatures in source files.
+     */
+    public static class RecordMap extends HashMap<String, Object> {
+        public RecordMap() {
+            super();
+        }
+    }
+
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
-    private static final CopyOnWriteArrayList> NATIVE_LOGS = new CopyOnWriteArrayList<>();
+    private static final CopyOnWriteArrayList<RecordMap> NATIVE_LOGS = new CopyOnWriteArrayList<>();
 
     private final ComponentActivity activity;
     private final WebView webView;
@@ -152,7 +162,7 @@ public class FileBridge {
             Log.i(tag, message);
         }
 
-        Map<String, Object> entry = new HashMap<>();
+        RecordMap entry = new RecordMap();
         entry.put("time", new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date()));
         entry.put("level", level);
         entry.put("tag", tag);
@@ -242,14 +252,22 @@ public class FileBridge {
         info.put("applicationId", BuildConfig.APPLICATION_ID);
         info.put("versionName", BuildConfig.VERSION_NAME);
         info.put("versionCode", BuildConfig.VERSION_CODE);
-        info.put("sdkInt", android.os.Build.VERSION.SDK_INT);
-        info.put("deviceModel", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL);
+        info.put("sdkInt", Build.VERSION.SDK_INT);
+        info.put("deviceModel", Build.MANUFACTURER + " " + Build.MODEL);
         info.put("maxHeapMb", Runtime.getRuntime().maxMemory() / (1024 * 1024));
         return GSON.toJson(info);
     }
     // =========================================================================
     // External "Open With" Intent Handling
     // =========================================================================
+
+    @SuppressWarnings("deprecation")
+    private static Uri extractStreamUri(Intent intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
+        }
+        return intent.getParcelableExtra(Intent.EXTRA_STREAM);
+    }
 
     public void handleIncomingIntent(Intent intent) {
         if (intent == null) {
@@ -260,7 +278,7 @@ public class FileBridge {
         if (Intent.ACTION_VIEW.equals(action)) {
             incomingUri = intent.getData();
         } else if (Intent.ACTION_SEND.equals(action)) {
-            incomingUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            incomingUri = extractStreamUri(intent);
         }
 
         if (incomingUri == null) {
@@ -851,7 +869,7 @@ public class FileBridge {
         ioExecutor.execute(() -> {
             try {
                 File draftsDir = new File(activity.getFilesDir(), "drafts");
-                List> list = new ArrayList<>();
+                List<RecordMap> list = new ArrayList<>();
                 if (draftsDir.exists()) {
                     String prefix = (moduleName != null && !moduleName.isEmpty())
                             ? sanitizeToken(moduleName) + "__" : "";
@@ -866,7 +884,7 @@ public class FileBridge {
                             }
                             String base = f.getName().substring(0, f.getName().length() - 5);
                             String[] parts = base.split("__", 2);
-                            Map<String, Object> item = new HashMap<>();
+                            RecordMap item = new RecordMap();
                             item.put("module", parts.length > 0 ? parts[0] : "unknown");
                             item.put("draftId", parts.length > 1 ? parts[1] : base);
                             item.put("size", f.length());
@@ -908,7 +926,7 @@ public class FileBridge {
     @JavascriptInterface
     public void getRecentFiles(String requestId) {
         ioExecutor.execute(() -> {
-            List> recent = loadRecentFilesList();
+            List<RecordMap> recent = loadRecentFilesList();
             dispatchResponse(requestId, true, recent, null);
         });
     }
@@ -930,10 +948,10 @@ public class FileBridge {
     public void removeRecentFile(String requestId, String uri) {
         ioExecutor.execute(() -> {
             synchronized (PREFS_NAME) {
-                List> list = loadRecentFilesList();
-                Iterator> it = list.iterator();
+                List<RecordMap> list = loadRecentFilesList();
+                Iterator<RecordMap> it = list.iterator();
                 while (it.hasNext()) {
-                    Map<String, Object> item = it.next();
+                    RecordMap item = it.next();
                     if (uri != null && uri.equals(item.get("uri"))) {
                         it.remove();
                     }
@@ -1265,10 +1283,10 @@ public class FileBridge {
             return;
         }
         synchronized (PREFS_NAME) {
-            List> list = loadRecentFilesList();
+            List<RecordMap> list = loadRecentFilesList();
             list.removeIf(item -> uri.equals(item.get("uri")));
 
-            Map<String, Object> entry = new HashMap<>();
+            RecordMap entry = new RecordMap();
             entry.put("uri", uri);
             entry.put("name", meta.get("name") != null ? meta.get("name") : extractNameFromPath(uri));
             entry.put("mimeType", meta.get("mimeType") != null ? meta.get("mimeType") : "application/octet-stream");
@@ -1285,15 +1303,14 @@ public class FileBridge {
         }
     }
 
-    private List> loadRecentFilesList() {
+    private List<RecordMap> loadRecentFilesList() {
         String raw = prefs.getString(KEY_RECENT_FILES, null);
         if (raw == null || raw.isEmpty()) {
             return new ArrayList<>();
         }
         try {
-            Type listType = new TypeToken<List>>() {}.getType();
-            List> parsed = GSON.fromJson(raw, listType);
-            return parsed != null ? parsed : new ArrayList<>();
+            RecordMap[] parsed = GSON.fromJson(raw, RecordMap[].class);
+            return parsed != null ? new ArrayList<>(Arrays.asList(parsed)) : new ArrayList<>();
         } catch (Exception e) {
             return new ArrayList<>();
         }
