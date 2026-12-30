@@ -63,8 +63,8 @@ import java.util.concurrent.Executors;
 /**
  * Modular Native File & System Bridge for MICAH Office Next.
  * Handles SAF Open/Save/Save As, chunked 100MB+ streaming, auto-save drafts,
- * recent file history, gallery image import with EXIF correction, FileProvider sharing,
- * Open-With intents, and unified native error logging.
+ * recent file history, single & batch gallery image import with EXIF correction,
+ * FileProvider sharing, Open-With intents, and unified native error logging.
  */
 public class FileBridge {
 
@@ -109,6 +109,7 @@ public class FileBridge {
     private final ActivityResultLauncher<Intent> openDocumentLauncher;
     private final ActivityResultLauncher<Intent> createDocumentLauncher;
     private final ActivityResultLauncher<Intent> pickImageLauncher;
+    private final GalleryBatchImporter galleryBatchImporter;
 
     private static final class WriteSession {
         final String sessionId;
@@ -147,6 +148,8 @@ public class FileBridge {
                 new ActivityResultContracts.StartActivityForResult(),
                 this::onPickImageResult
         );
+
+        this.galleryBatchImporter = new GalleryBatchImporter(activity, this, ioExecutor);
     }
 
     // =========================================================================
@@ -333,7 +336,7 @@ public class FileBridge {
     }
 
     // =========================================================================
-    // Storage Access Framework (SAF): Open, Save As, Gallery Image Picker
+    // Storage Access Framework (SAF): Open, Save As, Single & Batch Gallery Picker
     // =========================================================================
 
     @JavascriptInterface
@@ -477,6 +480,11 @@ public class FileBridge {
                 dispatchResponse(requestId, false, null, "Unable to open image picker: " + t.getMessage());
             }
         });
+    }
+
+    @JavascriptInterface
+    public void pickMultipleImagesFromGallery(String requestId, int maxDimension, int maxCount) {
+        galleryBatchImporter.pickMultipleImages(requestId, maxDimension, maxCount);
     }
 
     private void onPickImageResult(ActivityResult result) {
