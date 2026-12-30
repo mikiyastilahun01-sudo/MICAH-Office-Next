@@ -20,33 +20,14 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Auto-fix stripped Java generics
-        shell: bash
-        run: |
-          python3 -c '
-          import glob, re
-          lt, gt = chr(60), chr(62)
-          m = "Map" + lt + "String, Object" + gt
-          pat = r"\b(List|ArrayList|CopyOnWriteArrayList|Iterator|Set|Collection|Iterable)" + gt
-          for path in glob.glob("app/src/main/java/**/*.java", recursive=True):
-              with open(path, "r", encoding="utf-8") as f:
-                  s = f.read()
-              orig = s
-              s = s.replace("TypeToken" + lt + "List" + gt + gt + "()", "TypeToken" + lt + "List" + lt + m + gt + gt + "()")
-              s = re.sub(pat, lambda x: x.group(1) + lt + m + gt, s)
-              if s != orig:
-                  with open(path, "w", encoding="utf-8") as f:
-                      f.write(s)
-                  print("Repaired generics in:", path)
-          '
-
-      - name: Download & Verify 100% Offline Vendor Libraries and Ethiopic Fonts
+      - name: Download & Verify 100% Offline Vendor Libraries, Fonts & Ethiopic OCR Data
         shell: bash
         run: |
           set -euo pipefail
 
           VENDOR_DIR="app/src/main/assets/vendor"
           FONT_DIR="app/src/main/assets/fonts"
+          TESS_DIR="app/src/main/assets/tessdata"
 
           mkdir -p \
             "$VENDOR_DIR/quill" \
@@ -57,13 +38,14 @@ jobs:
             "$VENDOR_DIR/hyperformula" \
             "$VENDOR_DIR/fabric" \
             "$VENDOR_DIR/pptxgenjs" \
-            "$FONT_DIR"
+            "$FONT_DIR" \
+            "$TESS_DIR"
 
           download_and_verify() {
             local url="$1"
             local dest="$2"
             echo "Downloading: $url -> $dest"
-            curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 20 "$url" -o "$dest"
+            curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 25 "$url" -o "$dest"
 
             if [ ! -s "$dest" ]; then
               echo "ERROR: Downloaded file is missing or empty: $dest" >&2
@@ -77,7 +59,7 @@ jobs:
               exit 1
             fi
 
-            if head -c 15 "$dest" | grep -qiE "<!doctype|<html"; then
+            if head -c 64 "$dest" | tr -d '\0' | grep -qiE "<!doctype|<html"; then
               echo "ERROR: Received HTML instead of asset for $dest from $url" >&2
               exit 1
             fi
@@ -85,6 +67,7 @@ jobs:
             echo "OK: $dest (${size} bytes)"
           }
 
+          # Word / DOCX Engines
           download_and_verify \
             "https://cdn.jsdelivr.net/npm/quill@2.0.2/dist/quill.js" \
             "$VENDOR_DIR/quill/quill.min.js"
@@ -105,14 +88,16 @@ jobs:
             "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" \
             "$VENDOR_DIR/jszip/jszip.min.js"
 
+          # Excel / XLSX Engines (xlsx-js-style for full cell formatting import/export)
           download_and_verify \
-            "https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js" \
+            "https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js" \
             "$VENDOR_DIR/sheetjs/xlsx.full.min.js"
 
           download_and_verify \
             "https://cdn.jsdelivr.net/npm/hyperformula/dist/hyperformula.full.min.js" \
             "$VENDOR_DIR/hyperformula/hyperformula.full.min.js"
 
+          # Slides / PPTX Engines
           download_and_verify \
             "https://cdn.jsdelivr.net/npm/fabric@5.3.0/dist/fabric.min.js" \
             "$VENDOR_DIR/fabric/fabric.min.js"
@@ -121,6 +106,7 @@ jobs:
             "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js" \
             "$VENDOR_DIR/pptxgenjs/pptxgen.bundle.js"
 
+          # Ethiopic Offline Fonts
           download_and_verify \
             "https://cdn.jsdelivr.net/gh/openmaptiles/fonts@master/noto-sans/NotoSansEthiopic-Regular.ttf" \
             "$FONT_DIR/NotoSansEthiopic-Regular.ttf"
@@ -129,13 +115,22 @@ jobs:
             "https://cdn.jsdelivr.net/gh/openmaptiles/fonts@master/noto-sans/NotoSansEthiopic-Bold.ttf" \
             "$FONT_DIR/NotoSansEthiopic-Bold.ttf"
 
-          echo "=== Verified Bundled Offline Assets ==="
-          find "$VENDOR_DIR" "$FONT_DIR" -type f -exec ls -lh {} +
+          # Tesseract Fast Offline OCR Models (Amharic/Ethiopic + English)
+          download_and_verify \
+            "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/amh.traineddata" \
+            "$TESS_DIR/amh.traineddata"
 
-      - name: Set up Gradle 8.7
+          download_and_verify \
+            "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata" \
+            "$TESS_DIR/eng.traineddata"
+
+          echo "=== Verified Bundled Offline Assets ==="
+          find "$VENDOR_DIR" "$FONT_DIR" "$TESS_DIR" -type f -exec ls -lh {} +
+
+      - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: '8.11.1'
 
       - name: Assemble Debug APK
         run: gradle assembleDebug --stacktrace
