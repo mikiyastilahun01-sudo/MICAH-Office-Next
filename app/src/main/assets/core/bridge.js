@@ -1,7 +1,8 @@
 /**
  * MICAH Office Next — Unified Async Native Bridge
  * Connects JS office studios to FileBridge, PdfNativeBridge, and ScannerManager
- * with chunked 100MB+ binary streaming and event dispatching.
+ * with chunked 100MB+ binary streaming, offline camera fallback, bilingual OCR,
+ * and event dispatching.
  */
 (function (global) {
   'use strict';
@@ -144,6 +145,7 @@
     }
     return out;
   }
+
   // =========================================================================
   // Event Subscription
   // =========================================================================
@@ -160,7 +162,6 @@
     const set = eventListeners.get(eventName);
     if (set) set.delete(handler);
   }
-
   // =========================================================================
   // High-Level File Operations (SAF, Chunked Read/Write, Drafts, Recent, Share)
   // =========================================================================
@@ -333,7 +334,6 @@
         throw err;
       }
     },
-
     /**
      * Stages generated binary data and launches Android's native Share sheet.
      */
@@ -489,7 +489,6 @@
       }
     }
   };
-
   // =========================================================================
   // Native PDF Engine API (1,000+ Page / 100MB+ Safe)
   // =========================================================================
@@ -562,8 +561,15 @@
   };
 
   // =========================================================================
-  // Native ML Kit Scanner & On-Device Offline OCR API
+  // Native ML Kit Scanner, Offline Camera Fallback & Bilingual Offline OCR
   // =========================================================================
+
+  function normalizeOcrLang(lang) {
+    const clean = String(lang || '').trim().toLowerCase();
+    if (clean === 'amh' || clean === 'am' || clean === 'ethiopic') return 'amh';
+    if (clean === 'eng' || clean === 'en') return 'eng';
+    return 'amh+eng';
+  }
 
   const ScanAPI = {
     isAvailable: hasScanBridge,
@@ -576,6 +582,69 @@
         [pageLimit, Boolean(allowGalleryImport)],
         0
       );
+    },
+
+    startOfflineCameraScan() {
+      return invokeNative(
+        global.MicahScanBridge,
+        'MicahScanBridge',
+        'startOfflineCameraScan',
+        [],
+        0
+      );
+    },
+
+    getOcrLanguage() {
+      if (hasScanBridge() && typeof global.MicahScanBridge.getOcrLanguage === 'function') {
+        try {
+          return normalizeOcrLang(global.MicahScanBridge.getOcrLanguage());
+        } catch (_) {
+          // Fallback below
+        }
+      }
+      try {
+        return normalizeOcrLang(localStorage.getItem('micah_pref_ocr_lang') || 'amh+eng');
+      } catch (_) {
+        return 'amh+eng';
+      }
+    },
+
+    setOcrLanguage(lang) {
+      const norm = normalizeOcrLang(lang);
+      if (hasScanBridge() && typeof global.MicahScanBridge.setOcrLanguage === 'function') {
+        try {
+          global.MicahScanBridge.setOcrLanguage(norm);
+        } catch (_) { /* ignore */ }
+      }
+      try {
+        localStorage.setItem('micah_pref_ocr_lang', norm);
+      } catch (_) { /* ignore */ }
+      return norm;
+    },
+
+    getOcrCapabilities() {
+      const fallback = {
+        language: ScanAPI.getOcrLanguage(),
+        ethiopicReady: false,
+        offlineCameraReady: false,
+        supportedLanguages: ['amh+eng', 'amh', 'eng']
+      };
+      if (hasScanBridge() && typeof global.MicahScanBridge.getOcrCapabilitiesJson === 'function') {
+        try {
+          const parsed = JSON.parse(global.MicahScanBridge.getOcrCapabilitiesJson());
+          if (parsed && typeof parsed === 'object') {
+            return {
+              language: normalizeOcrLang(parsed.language || fallback.language),
+              ethiopicReady: Boolean(parsed.ethiopicReady),
+              offlineCameraReady: Boolean(parsed.offlineCameraReady),
+              supportedLanguages: Array.isArray(parsed.supportedLanguages)
+                ? parsed.supportedLanguages
+                : fallback.supportedLanguages
+            };
+          }
+        } catch (_) { /* ignore */ }
+      }
+      return fallback;
     },
 
     loadImageDataUrl(uriOrPath, maxDimension = 1600) {
@@ -602,22 +671,58 @@
       return invokeNative(global.MicahScanBridge, 'MicahScanBridge', 'deleteScanAsset', [filePath], 20000);
     },
 
-    recognizeTextFromImage(imageSource) {
+    recognizeTextFromImage(imageSource, language) {
+      if (language) {
+        return ScanAPI.recognizeTextFromImageWithLang(imageSource, language);
+      }
       return invokeNative(
         global.MicahScanBridge,
         'MicahScanBridge',
         'recognizeTextFromImage',
         [imageSource],
-        120000
+        180000
       );
     },
 
-    recognizeTextFromPdfPages(docId, startPage, endPage) {
+    recognizeTextFromImageWithLang(imageSource, language) {
+      const hasLangMethod = hasScanBridge()
+        && typeof global.MicahScanBridge.recognizeTextFromImageWithLang === 'function';
+      if (!hasLangMethod) {
+        return ScanAPI.recognizeTextFromImage(imageSource);
+      }
+      return invokeNative(
+        global.MicahScanBridge,
+        'MicahScanBridge',
+        'recognizeTextFromImageWithLang',
+        [imageSource, language ? normalizeOcrLang(language) : ''],
+        180000
+      );
+    },
+
+    recognizeTextFromPdfPages(docId, startPage, endPage, language) {
+      if (language) {
+        return ScanAPI.recognizeTextFromPdfPagesWithLang(docId, startPage, endPage, language);
+      }
       return invokeNative(
         global.MicahScanBridge,
         'MicahScanBridge',
         'recognizeTextFromPdfPages',
         [docId, startPage, endPage],
+        0
+      );
+    },
+
+    recognizeTextFromPdfPagesWithLang(docId, startPage, endPage, language) {
+      const hasLangMethod = hasScanBridge()
+        && typeof global.MicahScanBridge.recognizeTextFromPdfPagesWithLang === 'function';
+      if (!hasLangMethod) {
+        return ScanAPI.recognizeTextFromPdfPages(docId, startPage, endPage);
+      }
+      return invokeNative(
+        global.MicahScanBridge,
+        'MicahScanBridge',
+        'recognizeTextFromPdfPagesWithLang',
+        [docId, startPage, endPage, language ? normalizeOcrLang(language) : ''],
         0
       );
     }
