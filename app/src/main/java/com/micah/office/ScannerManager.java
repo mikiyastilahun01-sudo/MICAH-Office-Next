@@ -213,7 +213,7 @@ public class ScannerManager {
                     throw new IOException("Unable to create scan batch directory");
                 }
 
-                List> pageEntries = new ArrayList<>();
+                List<Object> pageEntries = new ArrayList<>();
                 List<GmsDocumentScanningResult.Page> pages = scanResult.getPages();
                 if (pages != null) {
                     int index = 1;
