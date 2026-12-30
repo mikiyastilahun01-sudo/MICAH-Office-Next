@@ -1,6 +1,7 @@
 /**
  * MICAH Office Next — Word / DOCX Studio Module
  * Powered by Quill 2.0.2 (rich editing + native tables), Mammoth.js (.docx import),
+ * built-in pure-JS offline .doc (Word 97-2003 / RTF / HTML) recovery reader,
  * and docx.js (real OOXML .docx generation with styles, tables, images & page layout).
  */
 (function (global) {
@@ -39,7 +40,7 @@
         'word.replaceAll': 'All',
         'word.fileActionsTitle': 'Document Actions',
         'word.actNew': 'New Blank',
-        'word.actOpen': 'Open .DOCX / .TXT',
+        'word.actOpen': 'Open .DOCX / .DOC / .TXT',
         'word.actSaveAsDocx': 'Save As .DOCX',
         'word.actExportPdf': 'Export / Print PDF',
         'word.actExportTxt': 'Export .TXT',
@@ -75,7 +76,7 @@
         'word.replaceAll': 'ሁሉንም',
         'word.fileActionsTitle': 'የሰነድ ተግባራት',
         'word.actNew': 'አዲስ ባዶ ሰነድ',
-        'word.actOpen': '.DOCX / .TXT ክፈት',
+        'word.actOpen': '.DOCX / .DOC / .TXT ክፈት',
         'word.actSaveAsDocx': 'እንደ .DOCX አስቀምጥ',
         'word.actExportPdf': 'ወደ PDF ላክ / ፕሪንት',
         'word.actExportTxt': 'እንደ .TXT አስቀምጥ',
@@ -113,6 +114,10 @@
   let findRefreshTimer = null;
 
   const $ = (id) => (rootEl ? rootEl.querySelector(`#${id}`) : null);
+
+  function yieldFrame() {
+    return new Promise((resolve) => setTimeout(resolve, 0));
+  }
 
   function registerQuillExtensionsOnce() {
     if (quillRegistered || !global.Quill) return;
@@ -210,6 +215,7 @@
       setAutosaveStatus('Draft Error', 'var(--danger-red)');
     }
   }
+
   // =========================================================================
   // Built-In Pro Document Templates
   // =========================================================================
@@ -240,7 +246,7 @@
         <h2>Experience &amp; Projects</h2>
         <p><strong>Project Lead / Intern</strong> — Organization Name</p>
         <ul>
-          <li>Designed structured questionnaires and validated field datasets with zero missing records.</li>
+          <li>Designed structured questionnaires and validated field datasets with clean QA checks.</li>
           <li>Prepared executive reports and visual presentations for stakeholders.</li>
         </ul>
       `);
@@ -277,7 +283,6 @@
     isDirty = false;
     updateStatusBar();
   }
-
   // =========================================================================
   // Ribbon UI Sync & Rich Formatting Actions
   // =========================================================================
@@ -422,6 +427,7 @@
     if (sheet) sheet.classList.toggle('dark-paper', isDarkPaper);
     if (btn) btn.classList.toggle('active', isDarkPaper);
   }
+
   // =========================================================================
   // Insert Actions (Image, Table, Link, Divider, Date)
   // =========================================================================
@@ -474,7 +480,7 @@
       }
       try {
         tableMod[actionName]();
-      } catch (err) {
+      } catch (_) {
         global.MicahApp.toast('Place cursor inside a table cell first.', 'info');
       }
     });
@@ -523,7 +529,6 @@
       quill.setSelection(sel.index + str.length, 0, 'silent');
     });
   }
-
   // =========================================================================
   // Non-Destructive Find & Replace Engine (Highlight Overlay + Next/Prev Jump)
   // =========================================================================
@@ -597,6 +602,7 @@
       if (overlay) overlay.innerHTML = '';
     }
   }
+
   function getMatchClientRects(matchIndex, matchLength) {
     try {
       const startLeaf = quill.getLeaf(matchIndex);
@@ -752,9 +758,8 @@
     runFindSearch(false);
     global.MicahApp.toast(`Replaced ${total} match(es)`, 'success');
   }
-
   // =========================================================================
-  // Real .DOCX & .TXT Import (Mammoth.js) & Real .DOCX Export (docx.js)
+  // Real .DOCX Export Builder (docx.js)
   // =========================================================================
 
   function cssColorToHex(colorStr) {
@@ -889,6 +894,7 @@
       extractInlineRuns(child, next, docx, outRuns);
     }
   }
+
   function resolveAlignment(el, docx) {
     if (!el || !el.classList) return docx.AlignmentType.LEFT;
     if (el.classList.contains('ql-align-center')) return docx.AlignmentType.CENTER;
@@ -1092,13 +1098,489 @@
     const blob = await docx.Packer.toBlob(doc);
     return new Uint8Array(await blob.arrayBuffer());
   }
+  // =========================================================================
+  // Offline Legacy .DOC Reader (OLE2 Word 97-2003 + UTF-16LE Ethiopic + RTF/HTML)
+  // =========================================================================
+
+  const CP1252_MAP = {
+    0x80: 0x20AC, 0x82: 0x201A, 0x83: 0x0192, 0x84: 0x201E, 0x85: 0x2026,
+    0x86: 0x2020, 0x87: 0x2021, 0x88: 0x02C6, 0x89: 0x2030, 0x8A: 0x0160,
+    0x8B: 0x2039, 0x8C: 0x0152, 0x8E: 0x017D, 0x91: 0x2018, 0x92: 0x2019,
+    0x93: 0x201C, 0x94: 0x201D, 0x95: 0x2022, 0x96: 0x2013, 0x97: 0x2014,
+    0x98: 0x02DC, 0x99: 0x2122, 0x9A: 0x0161, 0x9B: 0x203A, 0x9C: 0x0153,
+    0x9E: 0x017E, 0x9F: 0x0178
+  };
+
+  function decodeCp1252(bytes, start, end) {
+    let out = '';
+    const lim = Math.min(bytes.length, end);
+    for (let i = Math.max(0, start); i < lim; i++) {
+      const b = bytes[i];
+      out += String.fromCharCode(CP1252_MAP[b] || b);
+    }
+    return out;
+  }
+
+  function decodeUtf16Le(bytes, start, end) {
+    let out = '';
+    const lim = Math.min(bytes.length - 1, end - 1);
+    for (let i = Math.max(0, start); i < lim; i += 2) {
+      out += String.fromCharCode(bytes[i] | (bytes[i + 1] << 8));
+    }
+    return out;
+  }
+
+  function isOle2Magic(bytes) {
+    return bytes.length >= 8
+      && bytes[0] === 0xD0 && bytes[1] === 0xCF && bytes[2] === 0x11 && bytes[3] === 0xE0
+      && bytes[4] === 0xA1 && bytes[5] === 0xB1 && bytes[6] === 0x1A && bytes[7] === 0xE1;
+  }
+
+  function isZipDocxMagic(bytes) {
+    return bytes.length >= 4
+      && bytes[0] === 0x50 && bytes[1] === 0x4B
+      && (bytes[2] === 0x03 || bytes[2] === 0x05 || bytes[2] === 0x07);
+  }
+
+  function cleanWordControlChars(rawStr) {
+    let out = '';
+    const fieldStack = [];
+    for (let i = 0; i < rawStr.length; i++) {
+      const code = rawStr.charCodeAt(i);
+      if (code === 0x13) {
+        fieldStack.push(false);
+        continue;
+      }
+      if (code === 0x14) {
+        if (fieldStack.length > 0) fieldStack[fieldStack.length - 1] = true;
+        continue;
+      }
+      if (code === 0x15) {
+        if (fieldStack.length > 0) fieldStack.pop();
+        continue;
+      }
+      let visible = true;
+      for (let s = 0; s < fieldStack.length; s++) {
+        if (!fieldStack[s]) {
+          visible = false;
+          break;
+        }
+      }
+      if (!visible) continue;
+
+      if (code === 0x07) {
+        if (i + 1 < rawStr.length && rawStr.charCodeAt(i + 1) === 0x07) {
+          out += '\n';
+          i++;
+        } else {
+          out += '\t';
+        }
+      } else if (code === 0x0D) {
+        if (i + 1 < rawStr.length && rawStr.charCodeAt(i + 1) === 0x0A) i++;
+        out += '\n';
+      } else if (code === 0x0B) {
+        out += '\n';
+      } else if (code === 0x0C) {
+        out += '\n\n';
+      } else if (code === 0x0A || code === 0x09 || code >= 0x20) {
+        out += rawStr[i];
+      }
+    }
+    return out.replace(/\n{4,}/g, '\n\n\n').trim();
+  }
+
+  function extractLegacyTextRuns(bytes) {
+    const chunks = [];
+    // Scan UTF-16LE runs (captures Ethiopic / Amharic U+1200..U+137F cleanly)
+    let cur = '';
+    for (let i = 0; i + 1 < bytes.length; i += 2) {
+      const ch = bytes[i] | (bytes[i + 1] << 8);
+      const ok = (ch >= 0x20 && ch <= 0x7E)
+        || (ch >= 0x1200 && ch <= 0x137F)
+        || (ch >= 0x1380 && ch <= 0x139F)
+        || ch === 0x09 || ch === 0x0A || ch === 0x0D;
+      if (ok) {
+        cur += (ch === 0x0D ? '\n' : String.fromCharCode(ch));
+      } else {
+        if (cur.trim().length >= 5) chunks.push(cur.trim());
+        cur = '';
+      }
+    }
+    if (cur.trim().length >= 5) chunks.push(cur.trim());
+
+    // Fallback ASCII/CP1252 scan if UTF-16LE produced little content
+    if (chunks.join('').length < 24) {
+      const asciiChunks = [];
+      let ac = '';
+      for (let i = 0; i < bytes.length; i++) {
+        const b = bytes[i];
+        const ok = (b >= 0x20 && b <= 0x7E) || b === 0x09 || b === 0x0A || b === 0x0D;
+        if (ok) {
+          ac += (b === 0x0D ? '\n' : String.fromCharCode(b));
+        } else {
+          if (ac.trim().length >= 8) asciiChunks.push(ac.trim());
+          ac = '';
+        }
+      }
+      if (ac.trim().length >= 8) asciiChunks.push(ac.trim());
+      if (asciiChunks.join('').length > chunks.join('').length) {
+        return asciiChunks.join('\n\n');
+      }
+    }
+    return chunks.join('\n');
+  }
+
+  function decodeRtfLite(bytes) {
+    const src = decodeCp1252(bytes, 0, bytes.length);
+    const skipWords = new Set(['fonttbl', 'colortbl', 'stylesheet', 'info', 'pict', 'object', 'themedata', 'colorschememapping', 'datastore']);
+    let out = '';
+    let i = 0;
+    let depth = 0;
+    let skipDepth = 0;
+    let ucSkip = 1;
+
+    while (i < src.length) {
+      const ch = src[i];
+      if (ch === '{') {
+        depth++;
+        if (!skipDepth && src[i + 1] === '\\') {
+          if (src[i + 2] === '*') {
+            skipDepth = depth;
+          } else {
+            const m = src.slice(i + 2, i + 26).match(/^([a-zA-Z]+)/);
+            if (m && skipWords.has(m[1])) skipDepth = depth;
+          }
+        }
+        i++;
+        continue;
+      }
+      if (ch === '}') {
+        if (skipDepth && depth === skipDepth) skipDepth = 0;
+        depth = Math.max(0, depth - 1);
+        i++;
+        continue;
+      }
+      if (skipDepth) {
+        i++;
+        continue;
+      }
+      if (ch === '\\') {
+        i++;
+        if (i >= src.length) break;
+        const next = src[i];
+        if (next === '\\' || next === '{' || next === '}') {
+          out += next;
+          i++;
+        } else if (next === "'") {
+          const hex = src.slice(i + 1, i + 3);
+          if (/^[0-9a-fA-F]{2}$/.test(hex)) {
+            const b = parseInt(hex, 16);
+            out += String.fromCharCode(CP1252_MAP[b] || b);
+            i += 3;
+          } else {
+            i++;
+          }
+        } else if (next === '~') {
+          out += ' ';
+          i++;
+        } else {
+          const wm = src.slice(i).match(/^([a-zA-Z]+)(-?\d+)? ?/);
+          if (wm) {
+            const word = wm[1];
+            const param = wm[2] !== undefined ? parseInt(wm[2], 10) : null;
+            i += wm[0].length;
+            if (word === 'par' || word === 'line' || word === 'row') out += '\n';
+            else if (word === 'tab' || word === 'cell') out += '\t';
+            else if (word === 'uc' && param !== null) ucSkip = Math.max(0, param);
+            else if (word === 'u' && param !== null) {
+              const cp = param < 0 ? param + 65536 : param;
+              out += String.fromCharCode(cp);
+              if (ucSkip > 0 && i < src.length && src[i] !== '\\' && src[i] !== '{' && src[i] !== '}') {
+                i += ucSkip;
+              } else if (ucSkip > 0 && src.slice(i, i + 2) === "\\'") {
+                i += 4;
+              }
+            }
+          } else {
+            i++;
+          }
+        }
+        continue;
+      }
+      if (ch !== '\r' && ch !== '\n') out += ch;
+      i++;
+    }
+    return out.replace(/\n{4,}/g, '\n\n\n').trim();
+  }
+
+  function parseHtmlAsDoc(text) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(text, 'text/html');
+    doc.querySelectorAll('script, style, meta, link, head').forEach((el) => el.remove());
+    return doc.body ? doc.body.innerHTML : '';
+  }
+
+  function parseClxPieceTable(wDoc, wView, tblBytes, ccpText) {
+    const csw = wView.getUint16(32, true);
+    const cslwOff = 34 + csw * 2;
+    if (cslwOff + 2 > wDoc.length) return '';
+    const cslw = wView.getUint16(cslwOff, true);
+    const cbRgFcLcbOff = cslwOff + 2 + cslw * 4;
+    if (cbRgFcLcbOff + 2 > wDoc.length) return '';
+    const cbRgFcLcb = wView.getUint16(cbRgFcLcbOff, true);
+    const clxPairOff = cbRgFcLcbOff + 2 + 33 * 8;
+    if (cbRgFcLcb <= 33 || clxPairOff + 8 > wDoc.length) return '';
+
+    const fcClx = wView.getUint32(clxPairOff, true);
+    const lcbClx = wView.getUint32(clxPairOff + 4, true);
+    if (lcbClx < 5 || fcClx + lcbClx > tblBytes.length) return '';
+
+    const tView = new DataView(tblBytes.buffer, tblBytes.byteOffset, tblBytes.byteLength);
+    let pos = fcClx;
+    const endPos = fcClx + lcbClx;
+    while (pos < endPos && tblBytes[pos] === 0x01) {
+      if (pos + 3 > endPos) return '';
+      const cb = tView.getUint16(pos + 1, true);
+      pos += 3 + cb;
+    }
+    if (pos + 5 > endPos || tblBytes[pos] !== 0x02) return '';
+
+    const lcb = tView.getUint32(pos + 1, true);
+    const plcStart = pos + 5;
+    if (lcb < 16 || plcStart + lcb > endPos || ((lcb - 4) % 12) !== 0) return '';
+
+    const n = (lcb - 4) / 12;
+    const pcdBase = plcStart + (n + 1) * 4;
+    let rawOut = '';
+
+    for (let i = 0; i < n; i++) {
+      const cpStart = tView.getUint32(plcStart + i * 4, true);
+      const cpEnd = tView.getUint32(plcStart + (i + 1) * 4, true);
+      if (cpEnd <= cpStart) continue;
+      if (ccpText > 0 && rawOut.length >= ccpText) break;
+
+      let charCount = cpEnd - cpStart;
+      if (ccpText > 0 && rawOut.length + charCount > ccpText) {
+        charCount = ccpText - rawOut.length;
+      }
+
+      const fcCompressed = tView.getUint32(pcdBase + i * 8 + 2, true);
+      const isCompressed = (fcCompressed & 0x40000000) !== 0;
+      const fcRaw = fcCompressed & 0x3FFFFFFF;
+
+      if (isCompressed) {
+        const byteOff = Math.floor(fcRaw / 2);
+        if (byteOff < wDoc.length) {
+          rawOut += decodeCp1252(wDoc, byteOff, byteOff + charCount);
+        }
+      } else if (fcRaw < wDoc.length) {
+        rawOut += decodeUtf16Le(wDoc, fcRaw, fcRaw + charCount * 2);
+      }
+    }
+    return cleanWordControlChars(rawOut);
+  }
+
+  function parseOle2DocBytes(bytes) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (bytes.length < 512) return null;
+
+    const sectorShift = view.getUint16(30, true);
+    const miniShift = view.getUint16(32, true);
+    if (sectorShift !== 9 && sectorShift !== 12) return null;
+    const sectorSize = 1 << sectorShift;
+    const miniSize = 1 << ((miniShift >= 4 && miniShift <= 10) ? miniShift : 6);
+    const ENDOFCHAIN = 0xFFFFFFFC;
+
+    const firstDirSector = view.getUint32(48, true);
+    const miniCutoff = view.getUint32(56, true) || 4096;
+    const firstMiniFatSector = view.getUint32(60, true);
+    const numMiniFatSectors = view.getUint32(64, true);
+    const firstDifatSector = view.getUint32(68, true);
+    const numDifatSectors = view.getUint32(72, true);
+
+    const difat = [];
+    for (let i = 0; i < 109; i++) {
+      const sid = view.getUint32(76 + i * 4, true);
+      if (sid < ENDOFCHAIN) difat.push(sid);
+    }
+    let nextDifat = firstDifatSector;
+    const seenDifat = new Set();
+    const entriesPerDifat = (sectorSize / 4) - 1;
+    for (let d = 0; d < numDifatSectors && nextDifat < ENDOFCHAIN && !seenDifat.has(nextDifat); d++) {
+      seenDifat.add(nextDifat);
+      const off = (nextDifat + 1) * sectorSize;
+      if (off + sectorSize > bytes.length) break;
+      for (let j = 0; j < entriesPerDifat; j++) {
+        const sid = view.getUint32(off + j * 4, true);
+        if (sid < ENDOFCHAIN) difat.push(sid);
+      }
+      nextDifat = view.getUint32(off + entriesPerDifat * 4, true);
+    }
+
+    const intsPerSec = sectorSize / 4;
+    const fat = [];
+    for (let i = 0; i < difat.length; i++) {
+      const off = (difat[i] + 1) * sectorSize;
+      if (off + sectorSize > bytes.length) break;
+      for (let j = 0; j < intsPerSec; j++) {
+        fat.push(view.getUint32(off + j * 4, true));
+      }
+    }
+
+    const readChain = (startSid, maxBytes) => {
+      const chunks = [];
+      let total = 0;
+      let sid = startSid;
+      const visited = new Set();
+      while (sid < ENDOFCHAIN && sid < fat.length && !visited.has(sid) && total < maxBytes) {
+        visited.add(sid);
+        const off = (sid + 1) * sectorSize;
+        if (off + sectorSize > bytes.length) break;
+        const take = Math.min(sectorSize, maxBytes - total);
+        chunks.push(bytes.subarray(off, off + take));
+        total += take;
+        sid = fat[sid];
+      }
+      const out = new Uint8Array(total);
+      let cursor = 0;
+      for (let k = 0; k < chunks.length; k++) {
+        out.set(chunks[k], cursor);
+        cursor += chunks[k].length;
+      }
+      return out;
+    };
+
+    const dirBytes = readChain(firstDirSector, 4 * 1024 * 1024);
+    const dirView = new DataView(dirBytes.buffer, dirBytes.byteOffset, dirBytes.byteLength);
+    const entries = {};
+    let rootEntry = null;
+
+    for (let off = 0; off + 128 <= dirBytes.length; off += 128) {
+      const objType = dirBytes[off + 66];
+      if (objType === 0) continue;
+      const nameLen = dirView.getUint16(off + 64, true);
+      if (nameLen < 2 || nameLen > 64) continue;
+      const name = decodeUtf16Le(dirBytes, off, off + nameLen - 2).toLowerCase();
+      const entry = {
+        name,
+        type: objType,
+        startSid: dirView.getUint32(off + 116, true),
+        size: dirView.getUint32(off + 120, true)
+      };
+      if (objType === 5 && !rootEntry) rootEntry = entry;
+      if (objType === 2) entries[name] = entry;
+    }
+
+    const wDocEntry = entries.worddocument;
+    if (!wDocEntry || wDocEntry.size < 64) {
+      return extractLegacyTextRuns(bytes);
+    }
+
+    const miniStream = (rootEntry && rootEntry.startSid < ENDOFCHAIN && rootEntry.size > 0)
+      ? readChain(rootEntry.startSid, rootEntry.size) : null;
+    const miniFatRaw = (numMiniFatSectors > 0 && firstMiniFatSector < ENDOFCHAIN)
+      ? readChain(firstMiniFatSector, numMiniFatSectors * sectorSize) : new Uint8Array(0);
+    const miniFatView = new DataView(miniFatRaw.buffer, miniFatRaw.byteOffset, miniFatRaw.byteLength);
+    const miniFat = [];
+    for (let p = 0; p + 4 <= miniFatRaw.length; p += 4) {
+      miniFat.push(miniFatView.getUint32(p, true));
+    }
+
+    const readStream = (entry) => {
+      if (!entry) return null;
+      if (entry.size < miniCutoff && miniStream && miniFat.length > 0) {
+        const chunks = [];
+        let total = 0;
+        let sid = entry.startSid;
+        const visited = new Set();
+        while (sid < ENDOFCHAIN && sid < miniFat.length && !visited.has(sid) && total < entry.size) {
+          visited.add(sid);
+          const off = sid * miniSize;
+          if (off >= miniStream.length) break;
+          const take = Math.min(miniSize, entry.size - total, miniStream.length - off);
+          chunks.push(miniStream.subarray(off, off + take));
+          total += take;
+          sid = miniFat[sid];
+        }
+        const out = new Uint8Array(total);
+        let c = 0;
+        for (let k = 0; k < chunks.length; k++) {
+          out.set(chunks[k], c);
+          c += chunks[k].length;
+        }
+        return out;
+      }
+      return readChain(entry.startSid, entry.size);
+    };
+
+    const wDoc = readStream(wDocEntry);
+    if (!wDoc || wDoc.length < 64) return extractLegacyTextRuns(bytes);
+
+    const wView = new DataView(wDoc.buffer, wDoc.byteOffset, wDoc.byteLength);
+    const wIdent = wView.getUint16(0, true);
+    const flags = wView.getUint16(10, true);
+
+    if ((flags & 0x0100) !== 0) {
+      throw new Error('Password-protected .doc files cannot be opened offline.');
+    }
+
+    // Word 97-2003 (0xA5EC)
+    if (wIdent === 0xA5EC) {
+      const tblName = (flags & 0x0200) ? '1table' : '0table';
+      const tblBytes = readStream(entries[tblName]);
+      let ccpText = 0;
+      const csw = wView.getUint16(32, true);
+      const fibRgLwOff = 34 + csw * 2 + 2;
+      if (fibRgLwOff + 16 <= wDoc.length) {
+        ccpText = wView.getUint32(fibRgLwOff + 12, true);
+      }
+      if (tblBytes && tblBytes.length > 0) {
+        const pieceText = parseClxPieceTable(wDoc, wView, tblBytes, ccpText);
+        if (pieceText && pieceText.length > 0) return pieceText;
+      }
+    }
+
+    // Word 6.0 / 95 direct text range fallback (0xA5DC)
+    if (wIdent === 0xA5DC) {
+      const fcMin = wView.getUint32(24, true);
+      const fcMac = wView.getUint32(28, true);
+      if (fcMac > fcMin && fcMac <= wDoc.length) {
+        const t = cleanWordControlChars(decodeCp1252(wDoc, fcMin, fcMac));
+        if (t.length > 0) return t;
+      }
+    }
+
+    return extractLegacyTextRuns(wDoc);
+  }
+
+  function decodeLegacyDocFile(bytes) {
+    if (isZipDocxMagic(bytes)) {
+      return { mode: 'docx' };
+    }
+    if (isOle2Magic(bytes)) {
+      const text = parseOle2DocBytes(bytes);
+      return { mode: 'text', text: text || '' };
+    }
+    const head = decodeCp1252(bytes, 0, Math.min(bytes.length, 64)).trim().toLowerCase();
+    if (head.startsWith('{\\rtf')) {
+      return { mode: 'text', text: decodeRtfLite(bytes) };
+    }
+    if (head.startsWith('<!doctype html') || head.startsWith('<html') || head.startsWith('<meta') || head.startsWith('<?xml')) {
+      const rawText = new TextDecoder('utf-8').decode(bytes);
+      return { mode: 'html', html: parseHtmlAsDoc(rawText) };
+    }
+    return { mode: 'text', text: extractLegacyTextRuns(bytes) };
+  }
+  // =========================================================================
+  // Document Open / Save / Export / Share Workflows
+  // =========================================================================
 
   async function openExternalDocument(fileMeta) {
     if (!fileMeta || !fileMeta.uri) return;
     global.MicahApp.showLoading('Opening document...', fileMeta.name || '', 10);
     try {
       const { meta, bytes } = await global.MicahBridge.file.readFileBytes(fileMeta.uri, (pct) => {
-        global.MicahApp.updateLoading(`Reading ${fileMeta.name || 'file'}...`, pct);
+        global.MicahApp.updateLoading(`Reading ${fileMeta.name || 'file'}...`, Math.round(pct * 0.6));
       });
 
       const ext = String(meta.extension || fileMeta.extension || '').toLowerCase();
@@ -1109,15 +1591,36 @@
       currentFileExt = ext || 'docx';
       currentCanWrite = Boolean(meta.canWrite);
 
-      if (ext === 'docx') {
+      let openedMessage = `Opened ${meta.name || fileMeta.name}`;
+
+      if (ext === 'docx' || isZipDocxMagic(bytes)) {
         if (!global.mammoth) throw new Error('Mammoth.js DOCX importer is unavailable');
-        global.MicahApp.updateLoading('Converting DOCX layout...', 85);
+        global.MicahApp.updateLoading('Converting DOCX layout...', 80);
+        await yieldFrame();
         const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
         const result = await global.mammoth.convertToHtml({ arrayBuffer: ab });
         quill.setContents([]);
         quill.clipboard.dangerouslyPasteHTML(result.value || '<p></p>');
+        if (ext !== 'docx') {
+          currentFileExt = 'docx';
+        }
+        if (Array.isArray(result.messages) && result.messages.length > 0) {
+          console.info('DOCX import notes:', result.messages.length);
+        }
+      } else if (ext === 'doc' || isOle2Magic(bytes)) {
+        global.MicahApp.updateLoading('Recovering legacy .DOC content...', 80);
+        await yieldFrame();
+        const recovered = decodeLegacyDocFile(bytes);
+        quill.setContents([]);
+        if (recovered.mode === 'html' && recovered.html) {
+          quill.clipboard.dangerouslyPasteHTML(recovered.html);
+        } else {
+          quill.setText(recovered.text || '');
+        }
+        currentFileExt = 'doc';
+        openedMessage = `Opened legacy .doc (text recovered) — Save creates .docx`;
       } else {
-        const text = new TextDecoder('utf-8').decode(bytes);
+        const text = new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, '');
         quill.setText(text);
       }
 
@@ -1126,7 +1629,7 @@
       setAutosaveStatus('Opened', 'var(--neon-lime)');
       updateStatusBar();
       global.MicahApp.hideLoading();
-      global.MicahApp.toast(`Opened ${meta.name || fileMeta.name}`, 'success');
+      global.MicahApp.toast(openedMessage, 'success', ext === 'doc' ? 3600 : 2200);
     } catch (err) {
       global.MicahApp.hideLoading();
       console.error('Word open failed:', err);
@@ -1139,6 +1642,9 @@
     try {
       const picked = await global.MicahBridge.file.openFilePicker([
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/msword',
+        'application/rtf',
+        'text/rtf',
         'text/plain'
       ]);
       if (!picked || picked.cancelled) return;
@@ -1167,6 +1673,7 @@
       }
 
       global.MicahApp.showLoading('Generating .DOCX...', finalName, 25);
+      await yieldFrame();
       const docxBytes = await buildRealDocxBytes();
       global.MicahApp.updateLoading('Writing file...', 65);
 
@@ -1218,7 +1725,7 @@
   async function exportAsPdfPrint() {
     closeFileModal();
     const jobName = sanitizeDocTitle($('word-doc-title') ? $('word-doc-title').value : 'MICAH_Document', 'pdf')
-      .replace(/\.docx$/i, '');
+      .replace(/\.[^.]+$/, '');
     try {
       await global.MicahBridge.pdf.printCurrentWebView(jobName);
     } catch (err) {
@@ -1233,6 +1740,7 @@
     const mimeDocx = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     try {
       global.MicahApp.showLoading('Building .DOCX for Share...', fileName);
+      await yieldFrame();
       const bytes = await buildRealDocxBytes();
       await global.MicahBridge.file.shareBytes(bytes, { fileName, mimeType: mimeDocx });
       global.MicahApp.hideLoading();
@@ -1268,6 +1776,7 @@
     const m = $('word-file-modal');
     if (m) m.classList.add('hidden');
   }
+
   // =========================================================================
   // Event Wiring & Studio Lifecycle (mount / unmount / onBack)
   // =========================================================================
@@ -1280,19 +1789,16 @@
     $('word-btn-find-toggle').addEventListener('click', () => toggleFindBar());
     $('word-btn-file-menu').addEventListener('click', openFileModal);
 
-    // Ribbon Tabs
     rootEl.querySelector('.word-ribbon-tabs').addEventListener('click', (e) => {
       const tab = e.target.closest('.ribbon-tab[data-ribbon-tab]');
       if (!tab) return;
       switchRibbonTab(tab.getAttribute('data-ribbon-tab'));
     });
 
-    // Prevent toolbar buttons from stealing selection focus on touch/click
     rootEl.querySelectorAll('.rib-btn').forEach((btn) => {
       btn.addEventListener('mousedown', (e) => e.preventDefault());
     });
 
-    // Home Tab Formatting
     $('word-fmt-header').addEventListener('change', (e) => {
       const val = e.target.value ? parseInt(e.target.value, 10) : false;
       restoreFocusAndApply(() => quill.format('header', val, 'user'));
@@ -1364,7 +1870,6 @@
       });
     });
 
-    // Insert Tab
     $('word-ins-image').addEventListener('click', insertGalleryImage);
     $('word-ins-table').addEventListener('click', insertNewTable);
     $('word-tbl-add-row').addEventListener('click', () => runTableAction('insertRowBelow'));
@@ -1376,7 +1881,6 @@
     $('word-ins-hr').addEventListener('click', insertDividerRule);
     $('word-ins-date').addEventListener('click', insertCurrentDate);
 
-    // Layout Tab
     $('word-lay-size').addEventListener('change', (e) => {
       layoutState.size = e.target.value;
       applyLayoutToPaper();
@@ -1398,7 +1902,6 @@
       scheduleAutosave();
     });
 
-    // View Tab
     $('word-view-zoom-out').addEventListener('click', () => applyViewZoom(viewZoom - 0.1));
     $('word-view-zoom-in').addEventListener('click', () => applyViewZoom(viewZoom + 0.1));
     $('word-view-zoom-reset').addEventListener('click', () => applyViewZoom(1.0));
@@ -1406,7 +1909,6 @@
     $('word-view-dark-paper').addEventListener('click', toggleDarkPaper);
     $('word-view-open-find').addEventListener('click', () => toggleFindBar(true));
 
-    // Find & Replace Controls
     $('word-find-input').addEventListener('input', () => runFindSearch(true));
     $('word-find-input').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -1420,7 +1922,6 @@
     $('word-btn-replace-one').addEventListener('click', replaceCurrentMatch);
     $('word-btn-replace-all').addEventListener('click', replaceAllMatches);
 
-    // File Actions Modal
     $('word-file-close').addEventListener('click', closeFileModal);
     $('word-file-modal').addEventListener('click', (e) => {
       if (e.target === $('word-file-modal')) closeFileModal();
