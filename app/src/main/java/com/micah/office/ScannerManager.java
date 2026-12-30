@@ -2,6 +2,8 @@ package com.micah.office;
 
 import android.app.Activity;
 import android.content.ContentResolver;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
@@ -33,7 +35,6 @@ import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
-import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -52,13 +53,15 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Native Document Scanner & On-Device Offline OCR Manager for MICAH Office Next.
- * Powered by Google ML Kit Document Scanner API and bundled ML Kit Text Recognition.
- * All image processing, file copying, and OCR workloads execute on background threads.
+ * Native Document Scanner & 100% Offline Bilingual (Ethiopic + English) OCR Manager
+ * for MICAH Office Next. Combines Google ML Kit Document Scanner with automatic
+ * OfflineCameraFallback and Tesseract4Android Ethiopic OCR.
  */
 public class ScannerManager {
 
     private static final String TAG = "MicahScanBridge";
+    private static final String PREFS_NAME = "micah_office_prefs";
+    private static final String KEY_OCR_LANG = "pref_ocr_lang";
     private static final int IO_BUFFER_SIZE = 64 * 1024;
     private static final int PREVIEW_MAX_DIM = 900;
     private static final int OCR_MAX_DIM = 2000;
@@ -68,18 +71,36 @@ public class ScannerManager {
     private final ComponentActivity activity;
     private final WebView webView;
     private final PdfNativeBridge pdfBridge;
+    private final SharedPreferences prefs;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService workerExecutor = Executors.newFixedThreadPool(2);
-    private final TextRecognizer textRecognizer;
 
+    private final TextRecognizer textRecognizer;
+    private final EthiopicOcrEngine ethiopicOcr;
+    private final OfflineCameraFallback offlineCameraFallback;
+
+    private volatile String preferredOcrLang;
     private volatile String pendingScanRequestId;
     private final ActivityResultLauncher<IntentSenderRequest> scannerLauncher;
 
     public ScannerManager(ComponentActivity activity, WebView webView, PdfNativeBridge pdfBridge) {
+        this(activity, webView, pdfBridge, null);
+    }
+
+    public ScannerManager(ComponentActivity activity, WebView webView, PdfNativeBridge pdfBridge, FileBridge fileBridge) {
         this.activity = activity;
         this.webView = webView;
         this.pdfBridge = pdfBridge;
+        this.prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        this.preferredOcrLang = EthiopicOcrEngine.normalizeLanguage(
+                prefs.getString(KEY_OCR_LANG, "amh+eng")
+        );
+
         this.textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        this.ethiopicOcr = new EthiopicOcrEngine(activity);
+        this.offlineCameraFallback = (fileBridge != null)
+                ? new OfflineCameraFallback(activity, fileBridge, workerExecutor)
+                : null;
 
         this.scannerLauncher = activity.registerForActivityResult(
                 new ActivityResultContracts.StartIntentSenderForResult(),
@@ -93,6 +114,10 @@ public class ScannerManager {
 
     private void logInfo(String msg) {
         FileBridge.recordNativeLog(webView, mainHandler, "INFO", TAG, msg);
+    }
+
+    private void logWarn(String msg) {
+        FileBridge.recordNativeLog(webView, mainHandler, "WARN", TAG, msg);
     }
 
     private void logError(String msg, Throwable t) {
@@ -137,7 +162,7 @@ public class ScannerManager {
         });
     }
     // =========================================================================
-    // Google ML Kit Document Scanner (Camera + Edge Detection + Filters + PDF)
+    // Document Scanner (ML Kit + Automatic 100% Offline Camera Fallback)
     // =========================================================================
 
     @JavascriptInterface
@@ -164,24 +189,37 @@ public class ScannerManager {
                                 IntentSenderRequest req = new IntentSenderRequest.Builder(intentSender).build();
                                 scannerLauncher.launch(req);
                             } catch (Throwable t) {
-                                pendingScanRequestId = null;
-                                logError("Failed to launch ML Kit Document Scanner intent", t);
-                                dispatchResponse(requestId, false, null,
-                                        "Could not launch document scanner: " + t.getMessage());
+                                fallbackToOfflineCamera(requestId, "ML Kit intent launch failed: " + t.getMessage());
                             }
                         })
                         .addOnFailureListener(e -> {
-                            pendingScanRequestId = null;
-                            logError("ML Kit Document Scanner unavailable", e);
-                            dispatchResponse(requestId, false, null,
-                                    "ML Kit Document Scanner unavailable on this device: " + e.getMessage());
+                            fallbackToOfflineCamera(requestId, "ML Kit scanner unavailable offline: " + e.getMessage());
                         });
             } catch (Throwable t) {
-                pendingScanRequestId = null;
-                logError("startDocumentScan failed", t);
-                dispatchResponse(requestId, false, null, "Scanner initialization failed: " + t.getMessage());
+                fallbackToOfflineCamera(requestId, "ML Kit scanner init failed: " + t.getMessage());
             }
         });
+    }
+
+    @JavascriptInterface
+    public void startOfflineCameraScan(String requestId) {
+        if (offlineCameraFallback == null) {
+            dispatchResponse(requestId, false, null, "Offline camera module is not attached.");
+            return;
+        }
+        logInfo("Launching direct Offline Camera capture");
+        offlineCameraFallback.startOfflineCameraCapture(requestId);
+    }
+
+    private void fallbackToOfflineCamera(String requestId, String reason) {
+        pendingScanRequestId = null;
+        if (offlineCameraFallback != null) {
+            logWarn(reason + " -> Switching automatically to Offline Camera Fallback");
+            offlineCameraFallback.startOfflineCameraCapture(requestId);
+            return;
+        }
+        logError(reason, null);
+        dispatchResponse(requestId, false, null, reason);
     }
 
     private void onScannerResult(ActivityResult result) {
@@ -243,6 +281,7 @@ public class ScannerManager {
 
                 Map<String, Object> response = new HashMap<>();
                 response.put("cancelled", false);
+                response.put("fallbackCamera", false);
                 response.put("batchId", batchId);
                 response.put("pages", pageEntries);
                 response.put("pdf", pdfInfo);
@@ -359,11 +398,38 @@ public class ScannerManager {
         });
     }
     // =========================================================================
-    // On-Device Offline OCR (Images & Multi-Page PDF -> Editable Word Text)
+    // Offline OCR (Ethiopic / Amharic + English via Tesseract & ML Kit)
     // =========================================================================
 
     @JavascriptInterface
+    public String getOcrLanguage() {
+        return preferredOcrLang;
+    }
+
+    @JavascriptInterface
+    public void setOcrLanguage(String lang) {
+        preferredOcrLang = EthiopicOcrEngine.normalizeLanguage(lang);
+        prefs.edit().putString(KEY_OCR_LANG, preferredOcrLang).apply();
+        logInfo("OCR language updated to: " + preferredOcrLang);
+    }
+
+    @JavascriptInterface
+    public String getOcrCapabilitiesJson() {
+        Map<String, Object> caps = new HashMap<>();
+        caps.put("language", preferredOcrLang);
+        caps.put("ethiopicReady", ethiopicOcr.areModelsBundled());
+        caps.put("offlineCameraReady", offlineCameraFallback != null);
+        caps.put("supportedLanguages", new String[] { "amh+eng", "amh", "eng" });
+        return GSON.toJson(caps);
+    }
+
+    @JavascriptInterface
     public void recognizeTextFromImage(String requestId, String imageSource) {
+        recognizeTextFromImageWithLang(requestId, imageSource, preferredOcrLang);
+    }
+
+    @JavascriptInterface
+    public void recognizeTextFromImageWithLang(String requestId, String imageSource, String language) {
         workerExecutor.execute(() -> {
             Bitmap bmp = null;
             try {
@@ -371,27 +437,9 @@ public class ScannerManager {
                 if (bmp == null) {
                     throw new IOException("Unable to decode image for OCR");
                 }
-                InputImage inputImage = InputImage.fromBitmap(bmp, 0);
-                Text result = Tasks.await(textRecognizer.process(inputImage));
-
-                List<Object> blocks = new ArrayList<>();
-                for (Text.TextBlock block : result.getTextBlocks()) {
-                    Map<String, Object> b = new HashMap<>();
-                    b.put("text", block.getText());
-                    List<String> lines = new ArrayList<>();
-                    for (Text.Line line : block.getLines()) {
-                        lines.add(line.getText());
-                    }
-                    b.put("lines", lines);
-                    blocks.add(b);
-                }
-
-                Map<String, Object> data = new HashMap<>();
-                data.put("text", result.getText() != null ? result.getText() : "");
-                data.put("blockCount", blocks.size());
-                data.put("blocks", blocks);
-
-                logInfo("Offline OCR extracted " + String.valueOf(data.get("text")).length() + " chars");
+                Map<String, Object> data = runOcrWithBlocks(bmp, language);
+                logInfo("Offline OCR (" + data.get("engine") + "/" + data.get("language") + ") extracted "
+                        + String.valueOf(data.get("text")).length() + " chars");
                 dispatchResponse(requestId, true, data, null);
             } catch (Throwable t) {
                 logError("recognizeTextFromImage failed", t);
@@ -406,6 +454,11 @@ public class ScannerManager {
 
     @JavascriptInterface
     public void recognizeTextFromPdfPages(String requestId, String docId, int startPage, int endPage) {
+        recognizeTextFromPdfPagesWithLang(requestId, docId, startPage, endPage, preferredOcrLang);
+    }
+
+    @JavascriptInterface
+    public void recognizeTextFromPdfPagesWithLang(String requestId, String docId, int startPage, int endPage, String language) {
         workerExecutor.execute(() -> {
             try {
                 if (pdfBridge == null) {
@@ -414,6 +467,7 @@ public class ScannerManager {
                 int from = Math.max(0, startPage);
                 int to = Math.max(from, endPage);
                 int totalToProcess = (to - from) + 1;
+                String lang = resolveOcrLang(language);
 
                 List<Object> pageTexts = new ArrayList<>(totalToProcess);
                 StringBuilder combined = new StringBuilder();
@@ -422,13 +476,11 @@ public class ScannerManager {
                     File renderedPage = null;
                     Bitmap bmp = null;
                     try {
-                        renderedPage = pdfBridge.renderPageToTempFileSync(docId, i, 1500);
+                        renderedPage = pdfBridge.renderPageToTempFileSync(docId, i, 1600);
                         bmp = BitmapFactory.decodeFile(renderedPage.getAbsolutePath());
                         String extracted = "";
                         if (bmp != null) {
-                            InputImage input = InputImage.fromBitmap(bmp, 0);
-                            Text ocrResult = Tasks.await(textRecognizer.process(input));
-                            extracted = ocrResult.getText() != null ? ocrResult.getText().trim() : "";
+                            extracted = runOcrTextOnly(bmp, lang);
                         }
 
                         Map<String, Object> entry = new HashMap<>();
@@ -465,11 +517,12 @@ public class ScannerManager {
 
                 Map<String, Object> result = new HashMap<>();
                 result.put("docId", docId);
+                result.put("language", lang);
                 result.put("pageCount", pageTexts.size());
                 result.put("fullText", combined.toString());
                 result.put("pages", pageTexts);
 
-                logInfo("PDF OCR completed for " + pageTexts.size() + " page(s)");
+                logInfo("PDF OCR (" + lang + ") completed for " + pageTexts.size() + " page(s)");
                 dispatchResponse(requestId, true, result, null);
             } catch (Throwable t) {
                 logError("recognizeTextFromPdfPages failed", t);
@@ -478,6 +531,100 @@ public class ScannerManager {
         });
     }
 
+    private String resolveOcrLang(String requested) {
+        if (requested == null || requested.trim().isEmpty()) {
+            return preferredOcrLang;
+        }
+        return EthiopicOcrEngine.normalizeLanguage(requested);
+    }
+
+    private Map<String, Object> runOcrWithBlocks(Bitmap bmp, String requestedLang) throws Exception {
+        String lang = resolveOcrLang(requestedLang);
+        boolean useEthiopic = !"eng".equals(lang) && ethiopicOcr.areModelsBundled();
+
+        if (useEthiopic) {
+            String rawText = ethiopicOcr.recognizeBitmap(bmp, lang);
+            List<Object> blocks = splitTextToBlocks(rawText);
+            Map<String, Object> data = new HashMap<>();
+            data.put("text", rawText);
+            data.put("language", lang);
+            data.put("engine", "tesseract");
+            data.put("blockCount", blocks.size());
+            data.put("blocks", blocks);
+            return data;
+        }
+
+        // Fast Latin path via ML Kit (with Tesseract English fallback)
+        try {
+            InputImage inputImage = InputImage.fromBitmap(bmp, 0);
+            Text result = Tasks.await(textRecognizer.process(inputImage));
+            List<Object> blocks = new ArrayList<>();
+            for (Text.TextBlock block : result.getTextBlocks()) {
+                Map<String, Object> b = new HashMap<>();
+                b.put("text", block.getText());
+                List<String> lines = new ArrayList<>();
+                for (Text.Line line : block.getLines()) {
+                    lines.add(line.getText());
+                }
+                b.put("lines", lines);
+                blocks.add(b);
+            }
+            Map<String, Object> data = new HashMap<>();
+            data.put("text", result.getText() != null ? result.getText() : "");
+            data.put("language", "eng");
+            data.put("engine", "mlkit");
+            data.put("blockCount", blocks.size());
+            data.put("blocks", blocks);
+            return data;
+        } catch (Throwable mlErr) {
+            logWarn("ML Kit OCR failed, falling back to Tesseract ENG: " + mlErr.getMessage());
+            String rawText = ethiopicOcr.recognizeBitmap(bmp, "eng");
+            List<Object> blocks = splitTextToBlocks(rawText);
+            Map<String, Object> data = new HashMap<>();
+            data.put("text", rawText);
+            data.put("language", "eng");
+            data.put("engine", "tesseract");
+            data.put("blockCount", blocks.size());
+            data.put("blocks", blocks);
+            return data;
+        }
+    }
+
+    private String runOcrTextOnly(Bitmap bmp, String lang) throws Exception {
+        if (!"eng".equals(lang) && ethiopicOcr.areModelsBundled()) {
+            return ethiopicOcr.recognizeBitmap(bmp, lang);
+        }
+        try {
+            InputImage input = InputImage.fromBitmap(bmp, 0);
+            Text ocrResult = Tasks.await(textRecognizer.process(input));
+            return ocrResult.getText() != null ? ocrResult.getText().trim() : "";
+        } catch (Throwable mlErr) {
+            return ethiopicOcr.recognizeBitmap(bmp, "eng");
+        }
+    }
+
+    private static List<Object> splitTextToBlocks(String rawText) {
+        List<Object> blocks = new ArrayList<>();
+        if (rawText == null || rawText.trim().isEmpty()) {
+            return blocks;
+        }
+        String[] paragraphs = rawText.trim().split("\\r?\\n\\s*\\r?\\n");
+        for (String para : paragraphs) {
+            String trimmed = para.trim();
+            if (trimmed.isEmpty()) continue;
+            Map<String, Object> b = new HashMap<>();
+            b.put("text", trimmed);
+            List<String> lines = new ArrayList<>();
+            for (String line : trimmed.split("\\r?\\n")) {
+                if (!line.trim().isEmpty()) {
+                    lines.add(line.trim());
+                }
+            }
+            b.put("lines", lines);
+            blocks.add(b);
+        }
+        return blocks;
+    }
     // =========================================================================
     // Internal Image Decoding & Storage Utilities
     // =========================================================================
@@ -643,6 +790,10 @@ public class ScannerManager {
     }
 
     public void destroy() {
+        try {
+            ethiopicOcr.release();
+        } catch (Throwable ignored) {
+        }
         try {
             textRecognizer.close();
         } catch (Throwable ignored) {
