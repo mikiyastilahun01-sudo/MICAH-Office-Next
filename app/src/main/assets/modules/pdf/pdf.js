@@ -3,7 +3,7 @@
  * Connects to PdfNativeBridge (Android PdfRenderer on dedicated background thread).
  * Supports 1,000+ pages & 100MB+ files via IntersectionObserver lazy rendering,
  * bounded in-memory page eviction, lazy thumbnail drawer, streaming print,
- * high-res page-to-JPG export, and offline ML Kit PDF-to-Word OCR conversion.
+ * high-res page-to-JPG export, and bilingual offline PDF-to-Word OCR (Amharic/English).
  */
 (function (global) {
   'use strict';
@@ -16,12 +16,14 @@
         'pdf.tools': 'Tools',
         'pdf.nightMode': 'Night',
         'pdf.emptyTitle': 'Universal Native PDF Reader',
-        'pdf.emptyDesc': 'Open 1,000+ page & 100MB+ PDFs instantly with zero crashes, lazy page rendering, native streaming print, and offline PDF-to-Word OCR.',
+        'pdf.emptyDesc': 'Open 1,000+ page & 100MB+ PDFs smoothly with lazy page rendering, native streaming print, and bilingual offline PDF-to-Word OCR.',
         'pdf.openPdfBtn': 'Open PDF File',
         'pdf.pagesTitle': 'Pages',
         'pdf.toolsTitle': 'PDF Tools & Converters',
         'pdf.ocrGroupTitle': 'PDF to Word (Offline OCR)',
-        'pdf.ocrGroupDesc': 'Extract text from PDF pages offline and open directly in Word Studio.',
+        'pdf.ocrGroupDesc': 'Extract Amharic/English text from PDF pages offline and open directly in Word Studio.',
+        'pdf.ocrLangLabel': 'OCR Language:',
+        'pdf.ocrEthiopicMissing': '(EN only)',
         'pdf.fromPage': 'From',
         'pdf.toPage': 'To',
         'pdf.ocrCurrent': 'Current Page → Word',
@@ -36,12 +38,14 @@
         'pdf.tools': 'መሣሪያዎች',
         'pdf.nightMode': 'የማታ ዕይታ',
         'pdf.emptyTitle': 'ሁለገብ የPDF አንባቢ',
-        'pdf.emptyDesc': '1,000+ ገጽ እና 100MB+ PDF ፋይሎችን ያለ crash በፍጥነት ይክፈቱ፣ ፕሪንት ያድርጉ እና ያለ ኢንተርኔት ወደ Word ይቀይሩ።',
+        'pdf.emptyDesc': '1,000+ ገጽ እና 100MB+ PDF ፋይሎችን በፍጥነት ይክፈቱ፣ ፕሪንት ያድርጉ እና ያለ ኢንተርኔት አማርኛ/እንግሊዝኛ ወደ Word ይቀይሩ።',
         'pdf.openPdfBtn': 'የPDF ፋይል ክፈት',
         'pdf.pagesTitle': 'ገጾች',
         'pdf.toolsTitle': 'የPDF መሣሪያዎች እና መቀየሪያዎች',
         'pdf.ocrGroupTitle': 'PDF ወደ Word (Offline OCR)',
-        'pdf.ocrGroupDesc': 'ከPDF ገጾች ጽሑፍ ያለ ኢንተርኔት አውጥቶ በቀጥታ ወደ Word ስቱዲዮ ይልካል።',
+        'pdf.ocrGroupDesc': 'ከPDF ገጾች አማርኛ/እንግሊዝኛ ጽሑፍ ያለ ኢንተርኔት አውጥቶ በቀጥታ ወደ Word ስቱዲዮ ይልካል።',
+        'pdf.ocrLangLabel': 'የOCR ቋንቋ፦',
+        'pdf.ocrEthiopicMissing': '(EN ብቻ)',
         'pdf.fromPage': 'ከገጽ',
         'pdf.toPage': 'እስከ ገጽ',
         'pdf.ocrCurrent': 'የአሁኑ ገጽ → Word',
@@ -63,6 +67,11 @@
   let zoomLevel = 1.0;
   let nightMode = false;
 
+  // Shared OCR Language State
+  let currentOcrLang = 'amh+eng';
+  let ocrCaps = { ethiopicReady: true };
+  let ocrInProgress = false;
+
   // Virtualized Rendering State
   let pageObserver = null;
   let thumbObserver = null;
@@ -76,6 +85,166 @@
   let ocrProgressUnsub = null;
 
   const $ = (id) => (rootEl ? rootEl.querySelector(`#${id}`) : null);
+
+  function t(key, fallback) {
+    if (global.MicahI18n && typeof global.MicahI18n.t === 'function') {
+      const val = global.MicahI18n.t(key);
+      if (val && val !== key) return val;
+    }
+    return fallback;
+  }
+
+  // =========================================================================
+  // Shared Bilingual OCR Language Selector (Synced with Scan Studio)
+  // =========================================================================
+
+  function normalizeOcrLang(lang) {
+    const clean = String(lang || '').trim().toLowerCase();
+    if (clean === 'amh' || clean === 'am' || clean === 'ethiopic') return 'amh';
+    if (clean === 'eng' || clean === 'en') return 'eng';
+    return 'amh+eng';
+  }
+
+  function langLabel(lang) {
+    const norm = normalizeOcrLang(lang);
+    if (norm === 'amh') return 'አማ';
+    if (norm === 'eng') return 'EN';
+    return 'EN+አማ';
+  }
+
+  function syncOcrLanguageFromNative() {
+    try {
+      const scanApi = global.MicahBridge && global.MicahBridge.scan;
+      if (scanApi && typeof scanApi.getOcrCapabilities === 'function') {
+        const caps = scanApi.getOcrCapabilities();
+        if (caps) {
+          currentOcrLang = normalizeOcrLang(caps.language || currentOcrLang);
+          ocrCaps = { ethiopicReady: Boolean(caps.ethiopicReady) };
+          return;
+        }
+      }
+      if (scanApi && typeof scanApi.getOcrLanguage === 'function') {
+        currentOcrLang = normalizeOcrLang(scanApi.getOcrLanguage());
+        return;
+      }
+      if (global.MicahScanBridge && typeof global.MicahScanBridge.getOcrCapabilitiesJson === 'function') {
+        const parsed = JSON.parse(global.MicahScanBridge.getOcrCapabilitiesJson());
+        if (parsed && typeof parsed === 'object') {
+          currentOcrLang = normalizeOcrLang(parsed.language || currentOcrLang);
+          ocrCaps = { ethiopicReady: Boolean(parsed.ethiopicReady) };
+        }
+      }
+    } catch (_) {
+      currentOcrLang = 'amh+eng';
+    }
+  }
+
+  function setOcrLanguage(lang) {
+    currentOcrLang = normalizeOcrLang(lang);
+    try {
+      const scanApi = global.MicahBridge && global.MicahBridge.scan;
+      if (scanApi && typeof scanApi.setOcrLanguage === 'function') {
+        scanApi.setOcrLanguage(currentOcrLang);
+      } else if (global.MicahScanBridge && typeof global.MicahScanBridge.setOcrLanguage === 'function') {
+        global.MicahScanBridge.setOcrLanguage(currentOcrLang);
+      }
+    } catch (_) {
+      // Ignore on older APK builds
+    }
+    syncOcrLangPillsUI();
+  }
+
+  function syncOcrLangPillsUI() {
+    if (!rootEl) return;
+    rootEl.querySelectorAll('[data-pdf-ocr-lang]').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-pdf-ocr-lang') === currentOcrLang);
+    });
+    const lbl = $('pdf-ocr-lang-label');
+    if (lbl) {
+      const suffix = ocrCaps.ethiopicReady ? '' : ` ${t('pdf.ocrEthiopicMissing', '(EN only)')}`;
+      lbl.textContent = `${t('pdf.ocrLangLabel', 'OCR Language:')}${suffix}`;
+    }
+  }
+
+  function injectOcrLangStylesOnce() {
+    if (document.getElementById('micah-pdf-ocr-lang-css')) return;
+    const style = document.createElement('style');
+    style.id = 'micah-pdf-ocr-lang-css';
+    style.textContent = `
+      .pdf-ocr-lang-bar {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 7px 10px; margin: 6px 0 8px 0; border-radius: 10px;
+        background: #0C2144; border: 1px solid rgba(0, 200, 240, 0.28);
+        font-size: 12px; color: #91A5BD; flex-wrap: wrap;
+      }
+      .pdf-ocr-lang-group { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+      .pdf-lang-pill {
+        border: 1px solid rgba(145, 165, 189, 0.4); background: #06142B; color: #F5FAFF;
+        border-radius: 999px; padding: 4px 11px; font-size: 11px; font-weight: 600; cursor: pointer;
+      }
+      .pdf-lang-pill.active {
+        background: #00C8F0; border-color: #00C8F0; color: #06142B;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function findOcrInsertPoint() {
+    const fromEl = $('pdf-ocr-from');
+    const curBtn = $('pdf-act-ocr-current');
+    const modal = $('pdf-tools-modal');
+    if (!fromEl || !modal) return null;
+
+    if (curBtn) {
+      let group = fromEl.parentElement;
+      while (group && group !== modal && !group.contains(curBtn)) {
+        group = group.parentElement;
+      }
+      if (group && group !== modal) {
+        let row = fromEl;
+        while (row.parentElement && row.parentElement !== group) {
+          row = row.parentElement;
+        }
+        return { parent: group, before: row };
+      }
+    }
+    return { parent: fromEl.parentElement, before: fromEl };
+  }
+
+  function injectOcrLangBar() {
+    if (!rootEl || $('pdf-ocr-lang-bar')) return;
+    injectOcrLangStylesOnce();
+
+    const mount = findOcrInsertPoint();
+    if (!mount || !mount.parent) return;
+
+    const bar = document.createElement('div');
+    bar.id = 'pdf-ocr-lang-bar';
+    bar.className = 'pdf-ocr-lang-bar';
+
+    const labelSpan = document.createElement('span');
+    labelSpan.id = 'pdf-ocr-lang-label';
+
+    const groupDiv = document.createElement('div');
+    groupDiv.className = 'pdf-ocr-lang-group';
+    [
+      { code: 'amh+eng', text: 'EN+አማ' },
+      { code: 'amh', text: 'አማ' },
+      { code: 'eng', text: 'EN' }
+    ].forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pdf-lang-pill';
+      btn.setAttribute('data-pdf-ocr-lang', opt.code);
+      btn.textContent = opt.text;
+      groupDiv.appendChild(btn);
+    });
+
+    bar.appendChild(labelSpan);
+    bar.appendChild(groupDiv);
+    mount.parent.insertBefore(bar, mount.before || null);
+    syncOcrLangPillsUI();
+  }
 
   function getBasePageWidthPx() {
     const vp = $('pdf-viewport');
@@ -95,7 +264,6 @@
     const dpr = Math.min(window.devicePixelRatio || 1.5, 2.0);
     return Math.max(600, Math.min(2000, Math.round(w * dpr)));
   }
-
   // =========================================================================
   // Document Lifecycle: Open, Close & Virtualized Slot Creation
   // =========================================================================
@@ -152,14 +320,16 @@
       currentPage = 1;
       zoomLevel = 1.0;
 
-      // Update Header & Controls
-      if ($('pdf-doc-name'))$('pdf-doc-name').textContent = docSession.fileName;
-      if ($('pdf-doc-meta')) {$('pdf-doc-meta').textContent = `${docSession.pageCount} pages • ${global.MicahApp.formatBytes(docSession.fileSize)}`;
+      if ($('pdf-doc-name')) $('pdf-doc-name').textContent = docSession.fileName;
+      if ($('pdf-doc-meta')) {
+        $('pdf-doc-meta').textContent = `${docSession.pageCount} pages • ${global.MicahApp.formatBytes(docSession.fileSize)}`;
       }
-      if ($('pdf-zoom-lbl'))$('pdf-zoom-lbl').textContent = '100%';
+      if ($('pdf-zoom-lbl')) $('pdf-zoom-lbl').textContent = '100%';
 
-      $('pdf-empty-state').classList.add('hidden');$('pdf-toolbar').classList.remove('hidden');
-      $('pdf-viewport').classList.remove('hidden');$('pdf-footer').classList.remove('hidden');
+      if ($('pdf-empty-state')) $('pdf-empty-state').classList.add('hidden');
+      if ($('pdf-toolbar')) $('pdf-toolbar').classList.remove('hidden');
+      if ($('pdf-viewport')) $('pdf-viewport').classList.remove('hidden');
+      if ($('pdf-footer')) $('pdf-footer').classList.remove('hidden');
 
       const slider = $('pdf-page-slider');
       if (slider) {
@@ -238,8 +408,9 @@
       pageObserver.observe(slot);
     });
   }
+
   // =========================================================================
-  // Lazy Page Rendering, LRU Memory Eviction & Zoom
+  // Lazy Page Rendering & LRU Memory Eviction
   // =========================================================================
 
   async function requestRenderPage(pageIndex, slotEl) {
@@ -259,10 +430,8 @@
       const res = await global.MicahBridge.pdf.renderPage(activeDocId, pageIndex, renderW, false);
       renderingPages.delete(pageIndex);
 
-      // Guard against stale async callbacks after closing or switching PDF
       if (!docSession || docSession.docId !== activeDocId) return;
 
-      // Update exact slot height if this page has a different orientation (e.g. landscape page inside portrait PDF)
       if (res.width > 0 && res.height > 0) {
         const curW = parseFloat(slotEl.style.width) || getScaledPageDimensions().w;
         const exactH = Math.max(100, Math.round(curW * (res.height / res.width)));
@@ -299,7 +468,7 @@
     const candidates = Array.from(renderedPages.keys()).sort((a, b) => {
       const distA = Math.abs(a - currentZero);
       const distB = Math.abs(b - currentZero);
-      return distB - distA; // Evict furthest pages from current viewport first
+      return distB - distA;
     });
 
     while (renderedPages.size > MAX_RENDERED_PAGES_IN_DOM && candidates.length > 0) {
@@ -315,6 +484,9 @@
       renderedPages.delete(evictIdx);
     }
   }
+  // =========================================================================
+  // Zoom, Scroll Sync, Page Jump & Collapsible Lazy Thumbnail Drawer
+  // =========================================================================
 
   function applyZoom(nextZoom) {
     if (!docSession) return;
@@ -343,6 +515,12 @@
     }
 
     scrollToPage(targetPageBeforeZoom, false);
+    const targetZero = Math.max(0, Math.min(docSession.pageCount - 1, targetPageBeforeZoom - 1));
+    [targetZero - 1, targetZero + 1].forEach((idx) => {
+      if (idx >= 0 && idx < docSession.pageCount && container.children[idx]) {
+        requestRenderPage(idx, container.children[idx]);
+      }
+    });
   }
 
   function updatePageIndicatorUI() {
@@ -354,7 +532,8 @@
     if (slider) slider.value = String(currentPage);
 
     const grid = $('pdf-thumbs-grid');
-    if (grid && !$('pdf-thumbs-drawer').classList.contains('hidden')) {
+    const drawer = $('pdf-thumbs-drawer');
+    if (grid && drawer && !drawer.classList.contains('hidden')) {
       grid.querySelectorAll('.pdf-thumb-item.active').forEach((el) => el.classList.remove('active'));
       const activeThumb = grid.children[currentPage - 1];
       if (activeThumb) activeThumb.classList.add('active');
@@ -425,10 +604,6 @@
     }
     scrollToPage(n, false);
   }
-
-  // =========================================================================
-  // Collapsible Lazy Thumbnail Drawer
-  // =========================================================================
 
   function toggleThumbsDrawer(forceState) {
     const drawer = $('pdf-thumbs-drawer');
@@ -506,7 +681,6 @@
       btnEl.innerHTML = `<img src="${res.dataUrl}" alt="Page ${pageIndex + 1}" /><span class="pdf-thumb-lbl">${pageIndex + 1}</span>`;
       renderedThumbs.set(pageIndex, Date.now());
 
-      // Keep thumbnail memory bounded
       if (renderedThumbs.size > MAX_RENDERED_THUMBS_IN_DOM) {
         const oldestIdx = renderedThumbs.keys().next().value;
         if (oldestIdx !== undefined && oldestIdx !== pageIndex) {
@@ -523,7 +697,7 @@
     }
   }
   // =========================================================================
-  // Converters & Native Actions: PDF -> Word (Offline OCR), Page -> JPG, Print, Share
+  // Converters & Native Actions: Bilingual PDF -> Word OCR, JPG, Print, Share
   // =========================================================================
 
   function openToolsModal() {
@@ -531,6 +705,10 @@
       global.MicahApp.toast('Open a PDF file first.', 'info');
       return;
     }
+    syncOcrLanguageFromNative();
+    injectOcrLangBar();
+    syncOcrLangPillsUI();
+
     const fromInp = $('pdf-ocr-from');
     const toInp = $('pdf-ocr-to');
     if (fromInp) {
@@ -555,20 +733,36 @@
     const fromP = Math.max(1, Math.min(docSession.pageCount, startPageOneBased));
     const toP = Math.max(fromP, Math.min(docSession.pageCount, endPageOneBased));
     const count = (toP - fromP) + 1;
+    const activeLang = currentOcrLang;
+    const activeLbl = langLabel(activeLang);
 
+    setOcrLanguage(activeLang);
     closeToolsModal();
+    ocrInProgress = true;
     global.MicahApp.showLoading(
-      'Converting PDF to Word (Offline OCR)...',
+      `PDF → Word OCR (${activeLbl})...`,
       `Page ${fromP} of ${toP} (${count} page${count > 1 ? 's' : ''})`,
       2
     );
 
     try {
-      const res = await global.MicahBridge.scan.recognizeTextFromPdfPages(
-        docSession.docId,
-        fromP - 1,
-        toP - 1
-      );
+      const scanApi = global.MicahBridge.scan;
+      let res;
+      if (scanApi && typeof scanApi.recognizeTextFromPdfPagesWithLang === 'function') {
+        res = await scanApi.recognizeTextFromPdfPagesWithLang(
+          docSession.docId,
+          fromP - 1,
+          toP - 1,
+          activeLang
+        );
+      } else {
+        res = await scanApi.recognizeTextFromPdfPages(
+          docSession.docId,
+          fromP - 1,
+          toP - 1
+        );
+      }
+      ocrInProgress = false;
       global.MicahApp.hideLoading();
 
       const extracted = (res && res.fullText ? res.fullText : '').trim();
@@ -584,8 +778,9 @@
           text: extracted
         }
       });
-      global.MicahApp.toast(`Converted ${count} page(s) to Word Studio`, 'success');
+      global.MicahApp.toast(`Converted ${count} page(s) to Word Studio (${activeLbl})`, 'success');
     } catch (err) {
+      ocrInProgress = false;
       global.MicahApp.hideLoading();
       console.error('PDF-to-Word OCR failed:', err);
       global.MicahApp.toast(err.message || 'PDF-to-Word conversion failed', 'error', 4000);
@@ -706,9 +901,16 @@
       if (Number.isFinite(n)) scrollToPage(n, false);
     });
 
-    // Tools & Converters Modal
+    // Tools & Converters Modal (including OCR Language Pills)
     $('pdf-tools-close').addEventListener('click', closeToolsModal);
     $('pdf-tools-modal').addEventListener('click', (e) => {
+      const langPill = e.target.closest('[data-pdf-ocr-lang]');
+      if (langPill) {
+        const nextLang = langPill.getAttribute('data-pdf-ocr-lang');
+        setOcrLanguage(nextLang);
+        global.MicahApp.toast(`OCR: ${langLabel(nextLang)}`, 'info', 1200);
+        return;
+      }
       if (e.target === $('pdf-tools-modal')) closeToolsModal();
     });
     $('pdf-act-ocr-current').addEventListener('click', () => convertPdfRangeToWord(currentPage, currentPage));
@@ -730,18 +932,21 @@
       currentPage = 1;
       zoomLevel = 1.0;
       nightMode = false;
+      ocrInProgress = false;
 
       if (global.MicahI18n) {
         global.MicahI18n.applyToDOM(rootEl);
       }
 
+      syncOcrLanguageFromNative();
+      injectOcrLangBar();
       wireUIEvents();
 
       // Listen for live multi-page OCR progress events from ScannerManager.java
       ocrProgressUnsub = global.MicahBridge.on('ocrProgress', (prog) => {
-        if (!prog) return;
+        if (!prog || !ocrInProgress) return;
         global.MicahApp.updateLoading(
-          `OCR Page ${prog.currentPage} (${prog.processed} / ${prog.total})`,
+          `OCR Page ${prog.currentPage} (${prog.processed} / ${prog.total}) • ${langLabel(currentOcrLang)}`,
           Number(prog.percent || 0)
         );
       });
@@ -761,6 +966,7 @@
     },
 
     async unmount() {
+      ocrInProgress = false;
       if (scrollSyncTimer) {
         clearTimeout(scrollSyncTimer);
         scrollSyncTimer = null;
