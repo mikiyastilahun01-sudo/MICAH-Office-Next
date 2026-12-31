@@ -1,38 +1,45 @@
 <div class="scan-root">
   <!-- Studio Top Bar -->
   <header class="studio-topbar">
-    <button id="scan-btn-back" class="icon-btn" type="button" title="Back">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
-        <polyline points="15 18 9 12 15 6"/>
-      </svg>
+    <button id="scan-btn-back" class="icon-btn" type="button" title="Back" aria-label="Back">
+      <span data-icon="chevron-left" data-icon-size="20"></span>
     </button>
 
+    <span class="studio-top-dot studio-dot-scan" aria-hidden="true"></span>
     <input id="scan-doc-title" class="studio-doc-title" type="text" value="MICAH_Scan" aria-label="Scan Document Title" />
 
-    <button id="scan-btn-camera" class="btn btn-sm btn-lime" type="button" data-i18n="scan.btnScan">Scan</button>
-    <button id="scan-btn-gallery" class="btn btn-sm btn-ghost" type="button" data-i18n="scan.btnGallery">Gallery</button>
-    <button id="scan-btn-export-open" class="btn btn-sm btn-primary" type="button" data-i18n="common.export">Export</button>
+    <div class="studio-top-actions">
+      <button id="scan-btn-camera" class="btn btn-sm btn-lime studio-topbar-cta" type="button">
+        <span data-icon="camera" data-icon-size="15"></span>
+        <span data-i18n="scan.btnScan">Scan</span>
+      </button>
+      <button id="scan-btn-gallery" class="btn btn-sm btn-ghost studio-topbar-cta" type="button">
+        <span data-icon="images" data-icon-size="15"></span>
+        <span data-i18n="scan.btnGallery">Gallery</span>
+      </button>
+      <button id="scan-btn-export-open" class="btn btn-sm btn-primary studio-topbar-cta" type="button">
+        <span data-icon="file-down" data-icon-size="15"></span>
+        <span data-i18n="common.export">Export</span>
+      </button>
+    </div>
   </header>
 
   <!-- Main Workspace -->
   <div class="scan-workspace">
     <!-- Empty State -->
     <div id="scan-empty-state" class="scan-empty">
-      <div class="scan-empty-icon">
-        <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.8">
-          <path d="M3 7V5a2 2 0 0 1 2-2h2"/>
-          <path d="M17 3h2a2 2 0 0 1 2 2v2"/>
-          <path d="M21 17v2a2 2 0 0 1-2 2h-2"/>
-          <path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
-          <rect x="7" y="7" width="10" height="10" rx="1"/>
-          <line x1="7" y1="12" x2="17" y2="12"/>
-        </svg>
-      </div>
+      <div class="scan-empty-icon studio-icon-badge studio-scan" style="width:72px;height:72px;border-radius:20px;" data-icon="scan-text" data-icon-size="36"></div>
       <h2 data-i18n="scan.emptyTitle">ML Kit Document Scanner &amp; OCR</h2>
-      <p data-i18n="scan.emptyDesc">Auto edge detection, perspective crop, shadow removal, filters, multi-page PDF and offline OCR text extraction.</p>
+      <p data-i18n="scan.emptyDesc">Auto edge detection, perspective crop, shadow removal, filters, multi-page PDF and offline bilingual OCR text extraction.</p>
       <div class="scan-empty-actions">
-        <button id="scan-empty-btn-camera" class="btn btn-lime" type="button" data-i18n="scan.startCamera">Start ML Kit Scan</button>
-        <button id="scan-empty-btn-gallery" class="btn btn-primary" type="button" data-i18n="scan.importGallery">Import from Gallery</button>
+        <button id="scan-empty-btn-camera" class="btn btn-lime studio-sheet-btn" type="button">
+          <span data-icon="camera" data-icon-size="18"></span>
+          <span data-i18n="scan.startCamera">Start ML Kit Scan</span>
+        </button>
+        <button id="scan-empty-btn-gallery" class="btn btn-primary studio-sheet-btn" type="button">
+          <span data-icon="images" data-icon-size="18"></span>
+          <span data-i18n="scan.importGallery">Import from Gallery</span>
+        </button>
       </div>
     </div>
 
@@ -41,14 +48,27 @@
       <!-- Page Action Bar -->
       <div class="scan-page-bar">
         <div class="scan-page-nav">
-          <button id="scan-btn-move-left" class="scan-tool-btn" type="button" title="Move Page Left">&lsaquo;</button>
+          <button id="scan-btn-move-left" class="scan-tool-btn" type="button" title="Move Page Left" aria-label="Move Page Left">
+            <span data-icon="chevron-left" data-icon-size="16"></span>
+          </button>
           <span id="scan-page-counter" class="scan-counter">1 / 1</span>
-          <button id="scan-btn-move-right" class="scan-tool-btn" type="button" title="Move Page Right">&rsaquo;</button>
+          <button id="scan-btn-move-right" class="scan-tool-btn" type="button" title="Move Page Right" aria-label="Move Page Right">
+            <span class="icon-flip-x" data-icon="chevron-left" data-icon-size="16"></span>
+          </button>
         </div>
         <div class="scan-page-actions">
-          <button id="scan-btn-edit-page" class="btn btn-sm btn-ghost" type="button" data-i18n="scan.editPage">Crop &amp; Filter</button>
-          <button id="scan-btn-ocr-page" class="btn btn-sm btn-cyan" type="button" data-i18n="scan.ocrPage">OCR Text</button>
-          <button id="scan-btn-delete-page" class="btn btn-sm btn-danger" type="button" data-i18n="common.delete">Delete</button>
+          <button id="scan-btn-edit-page" class="btn btn-sm btn-ghost studio-topbar-cta" type="button">
+            <span data-icon="crop" data-icon-size="15"></span>
+            <span data-i18n="scan.editPage">Crop &amp; Filter</span>
+          </button>
+          <button id="scan-btn-ocr-page" class="btn btn-sm btn-cyan studio-topbar-cta" type="button">
+            <span data-icon="scan-text" data-icon-size="15"></span>
+            <span data-i18n="scan.ocrPage">OCR Text</span>
+          </button>
+          <button id="scan-btn-delete-page" class="btn btn-sm btn-danger studio-topbar-cta" type="button" title="Delete Page">
+            <span data-icon="trash" data-icon-size="15"></span>
+            <span data-i18n="common.delete">Delete</span>
+          </button>
         </div>
       </div>
 
@@ -61,7 +81,10 @@
       <div class="scan-thumbs-bar">
         <div id="scan-thumbs-list" class="scan-thumbs-list"></div>
         <div class="scan-thumbs-tools">
-          <button id="scan-btn-ocr-all" class="btn btn-sm btn-ghost" type="button" data-i18n="scan.ocrAll">OCR All</button>
+          <button id="scan-btn-ocr-all" class="btn btn-sm btn-ghost studio-topbar-cta" type="button">
+            <span data-icon="scan-text" data-icon-size="15"></span>
+            <span data-i18n="scan.ocrAll">OCR All</span>
+          </button>
         </div>
       </div>
     </div>
@@ -132,10 +155,17 @@
       <!-- Tab: Crop & Rotate -->
       <div id="scan-tab-crop" class="scan-tab-panel hidden">
         <div class="scan-crop-actions">
-          <button id="scan-btn-rot-left" class="btn btn-sm btn-ghost" type="button">&#8634; -90&deg;</button>
-          <button id="scan-btn-rot-right" class="btn btn-sm btn-ghost" type="button">&#8635; +90&deg;</button>
+          <button id="scan-btn-rot-left" class="btn btn-sm btn-ghost studio-topbar-cta" type="button">
+            <span data-icon="undo" data-icon-size="14"></span> -90&deg;
+          </button>
+          <button id="scan-btn-rot-right" class="btn btn-sm btn-ghost studio-topbar-cta" type="button">
+            <span data-icon="redo" data-icon-size="14"></span> +90&deg;
+          </button>
           <button id="scan-btn-flip-h" class="btn btn-sm btn-ghost" type="button" data-i18n="scan.flipH">Flip H</button>
-          <button id="scan-btn-toggle-crop" class="btn btn-sm btn-primary" type="button" data-i18n="scan.toggleCrop">Crop Box</button>
+          <button id="scan-btn-toggle-crop" class="btn btn-sm btn-primary studio-topbar-cta" type="button">
+            <span data-icon="crop" data-icon-size="14"></span>
+            <span data-i18n="scan.toggleCrop">Crop Box</span>
+          </button>
           <button id="scan-btn-commit-crop" class="btn btn-sm btn-cyan hidden" type="button" data-i18n="scan.commitCrop">Cut Crop</button>
         </div>
       </div>
@@ -152,7 +182,9 @@
           <h3 data-i18n="scan.ocrTitle">Extracted Text (Offline OCR)</h3>
           <span id="scan-ocr-stats" class="modal-subtitle">0 words</span>
         </div>
-        <button id="scan-ocr-close" class="icon-btn" type="button" aria-label="Close">&times;</button>
+        <button id="scan-ocr-close" class="icon-btn" type="button" aria-label="Close">
+          <span data-icon="x" data-icon-size="18"></span>
+        </button>
       </div>
 
       <div class="scan-ocr-body">
@@ -160,21 +192,29 @@
       </div>
 
       <div class="scan-ocr-footer">
-        <button id="scan-ocr-copy" class="btn btn-sm btn-ghost" type="button" data-i18n="diag.copy">Copy</button>
-        <button id="scan-ocr-save-txt" class="btn btn-sm btn-primary" type="button" data-i18n="scan.saveTxt">Save .TXT</button>
-        <button id="scan-ocr-to-word" class="btn btn-sm btn-lime" type="button" data-i18n="scan.sendToWord">Send to Word Studio</button>
+        <button id="scan-ocr-copy" class="btn btn-sm btn-ghost studio-topbar-cta" type="button" data-i18n="diag.copy">Copy</button>
+        <button id="scan-ocr-save-txt" class="btn btn-sm btn-primary studio-topbar-cta" type="button">
+          <span data-icon="save" data-icon-size="14"></span>
+          <span data-i18n="scan.saveTxt">Save .TXT</span>
+        </button>
+        <button id="scan-ocr-to-word" class="btn btn-sm btn-lime studio-topbar-cta" type="button">
+          <span data-icon="file-text" data-icon-size="14"></span>
+          <span data-i18n="scan.sendToWord">Send to Word Studio</span>
+        </button>
       </div>
     </div>
   </div>
 
   <!-- ===================================================================
-       EXPORT & SHARE MODAL (MULTI-PAGE PDF & HIGH-RES IMAGE)
+       EXPORT & SHARE BOTTOM SHEET / MODAL (MULTI-PAGE PDF & HIGH-RES IMAGE)
        =================================================================== -->
   <div id="scan-export-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card scan-export-card">
       <div class="scan-export-head">
         <h3 data-i18n="scan.exportTitle">Export &amp; Share Scan</h3>
-        <button id="scan-export-close" class="icon-btn" type="button" aria-label="Close">&times;</button>
+        <button id="scan-export-close" class="icon-btn" type="button" aria-label="Close">
+          <span data-icon="x" data-icon-size="18"></span>
+        </button>
       </div>
 
       <div class="scan-export-group">
@@ -189,10 +229,22 @@
           </select>
         </label>
         <div class="scan-export-btns">
-          <button id="scan-exp-pdf-save" class="btn btn-sm btn-primary" type="button" data-i18n="scan.savePdf">Save PDF</button>
-          <button id="scan-exp-pdf-share" class="btn btn-sm btn-cyan" type="button" data-i18n="scan.sharePdf">Share PDF</button>
-          <button id="scan-exp-pdf-print" class="btn btn-sm btn-ghost" type="button" data-i18n="common.print">Print / PDF</button>
-          <button id="scan-exp-pdf-open" class="btn btn-sm btn-lime" type="button" data-i18n="scan.openInReader">Open in Reader</button>
+          <button id="scan-exp-pdf-save" class="btn btn-sm btn-primary studio-sheet-btn" type="button">
+            <span data-icon="save" data-icon-size="15"></span>
+            <span data-i18n="scan.savePdf">Save PDF</span>
+          </button>
+          <button id="scan-exp-pdf-share" class="btn btn-sm btn-cyan studio-sheet-btn" type="button">
+            <span data-icon="share" data-icon-size="15"></span>
+            <span data-i18n="scan.sharePdf">Share PDF</span>
+          </button>
+          <button id="scan-exp-pdf-print" class="btn btn-sm btn-ghost studio-sheet-btn" type="button">
+            <span data-icon="printer" data-icon-size="15"></span>
+            <span data-i18n="common.print">Print / PDF</span>
+          </button>
+          <button id="scan-exp-pdf-open" class="btn btn-sm btn-lime studio-sheet-btn" type="button">
+            <span data-icon="file-badge" data-icon-size="15"></span>
+            <span data-i18n="scan.openInReader">Open in Reader</span>
+          </button>
         </div>
       </div>
 
@@ -206,8 +258,14 @@
           </select>
         </label>
         <div class="scan-export-btns">
-          <button id="scan-exp-img-save" class="btn btn-sm btn-primary" type="button" data-i18n="scan.saveImage">Save Image</button>
-          <button id="scan-exp-img-share" class="btn btn-sm btn-cyan" type="button" data-i18n="scan.shareImage">Share Image</button>
+          <button id="scan-exp-img-save" class="btn btn-sm btn-primary studio-sheet-btn" type="button">
+            <span data-icon="image" data-icon-size="15"></span>
+            <span data-i18n="scan.saveImage">Save Image</span>
+          </button>
+          <button id="scan-exp-img-share" class="btn btn-sm btn-cyan studio-sheet-btn" type="button">
+            <span data-icon="share" data-icon-size="15"></span>
+            <span data-i18n="scan.shareImage">Share Image</span>
+          </button>
         </div>
       </div>
     </div>
