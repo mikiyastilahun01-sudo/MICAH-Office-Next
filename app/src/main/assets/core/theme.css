@@ -1,187 +1,157 @@
 /* =========================================================================
-   MICAH Office Next — Unified Design System (60-30-10 Color Balance)
-   Midnight Navy (#06142B), Elevated Slate (#0B1D3B / #122952),
-   Electric Blue (#168BFF), Electric Cyan (#00C8F0), Neon Lime (#96FF00)
+   Home Dashboard 60-30-10 Polish, Studio Accents & Quick Create FAB
    ========================================================================= */
 
-:root {
-  /* Core Surfaces (60-30-10 Hierarchy) */
-  --bg-navy: #06142B;
-  --bg-surface: #0B1D3B;
-  --bg-elevated: #122952;
-  --bg-card: #0E2244;
-
-  /* Brand & Semantic Accents */
-  --electric-blue: #168BFF;
-  --electric-cyan: #00C8F0;
-  --neon-lime: #96FF00;
-  --ice-white: #F5FAFF;
-  --steel-gray: #91A5BD;
-  --danger-red: #FF4D6A;
-
-  /* Subtle Eye-Friendly Borders */
-  --border-subtle: rgba(145, 165, 189, 0.18);
-  --border-strong: rgba(0, 200, 240, 0.38);
-
-  /* 5-Studio Color Coding */
-  --studio-word: #168BFF;
-  --studio-word-bg: rgba(22, 139, 255, 0.15);
-  --studio-excel: #22C55E;
-  --studio-excel-bg: rgba(34, 197, 94, 0.15);
-  --studio-slides: #FF7A3D;
-  --studio-slides-bg: rgba(255, 122, 61, 0.15);
-  --studio-pdf: #FF4D6A;
-  --studio-pdf-bg: rgba(255, 77, 106, 0.15);
-  --studio-scan: #00C8F0;
-  --studio-scan-bg: rgba(0, 200, 240, 0.15);
-
-  /* Spacing & Touch Targets */
-  --touch-min: 38px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 18px;
-  --shadow-elevated: 0 10px 28px rgba(0, 0, 0, 0.42);
+.home-shell .top-bar {
+  background: var(--bg-surface) !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
 }
 
-/* Crisp Inline SVG Icons */
-.micah-svg-icon {
+.home-shell .hero-card {
+  background: linear-gradient(135deg, #0E2244 0%, #091936 100%) !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: 16px !important;
+}
+
+.home-shell .studio-card {
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: 15px !important;
+  transition: transform 0.14s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.home-shell .studio-card:active {
+  transform: scale(0.97);
+  background: var(--bg-elevated) !important;
+  border-color: var(--border-strong) !important;
+}
+
+.studio-icon-badge.studio-word   { background: var(--studio-word-bg) !important;   color: var(--studio-word) !important; }
+.studio-icon-badge.studio-excel  { background: var(--studio-excel-bg) !important;  color: var(--studio-excel) !important; }
+.studio-icon-badge.studio-slides { background: var(--studio-slides-bg) !important; color: var(--studio-slides) !important; }
+.studio-icon-badge.studio-scan   { background: var(--studio-scan-bg) !important;   color: var(--studio-scan) !important; }
+.studio-icon-badge.studio-pdf    { background: var(--studio-pdf-bg) !important;    color: var(--studio-pdf) !important; }
+
+.template-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.template-card .studio-icon-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+.file-row .studio-icon-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+}
+
+.file-ext-pill {
   display: inline-block;
-  vertical-align: middle;
-  flex-shrink: 0;
-  pointer-events: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(145, 165, 189, 0.15);
+  color: var(--ice-white);
+  font-size: 10px;
+  font-weight: 700;
+  margin-right: 4px;
 }
 
-/* Studio Color-Coded Icon Badges */
-.studio-icon-badge {
+.home-content {
+  padding-bottom: 88px !important;
+}
+
+/* Neon Lime Quick Create FAB */
+.home-fab {
+  position: fixed;
+  right: 18px;
+  bottom: max(20px, calc(16px + env(safe-area-inset-bottom)));
+  z-index: 60;
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  border: none;
+  background: var(--neon-lime);
+  color: #06142B;
+  box-shadow: 0 10px 24px rgba(150, 255, 0, 0.32), 0 4px 12px rgba(0, 0, 0, 0.45);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 13px;
-  background: var(--studio-bg, rgba(22, 139, 255, 0.16));
-  color: var(--studio-accent, #168BFF);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  flex-shrink: 0;
+  cursor: pointer;
+  transition: transform 0.14s ease;
 }
 
-/* Unified Touch-Friendly Pill Groups for Studio Ribbons */
-.ui-pill-group {
-  display: inline-flex;
+.home-fab:active {
+  transform: scale(0.92);
+}
+
+/* Quick Create Bottom Sheet */
+.create-sheet-hdr {
+  display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 10px;
-  background: rgba(6, 20, 43, 0.72);
-  border: 1px solid var(--border-subtle);
-  flex-shrink: 0;
+  justify-content: space-between;
+  margin-bottom: 12px;
 }
 
-.ui-pill-group .rib-btn,
-.ui-pill-group .xl-btn,
-.ui-pill-group .sl-btn {
-  border-color: transparent;
-  background: transparent;
-  min-width: 34px;
-  height: 32px;
-  border-radius: 7px;
-}
-
-.ui-pill-group .rib-btn.active,
-.ui-pill-group .xl-btn.active,
-.ui-pill-group .sl-btn.active {
-  background: var(--electric-blue);
-  color: #FFFFFF;
-}
-
-/* Elevated Studio Top Bar Polish */
-.studio-topbar {
-  background: var(--bg-surface) !important;
-  border-bottom: 1px solid var(--border-subtle) !important;
-  min-height: 52px;
-  gap: 6px;
-}
-
-.studio-topbar .icon-btn {
-  min-width: var(--touch-min);
-  min-height: var(--touch-min);
-  border-radius: 10px;
+.create-sheet-hdr h3 {
+  margin: 0;
+  font-size: 16px;
   color: var(--ice-white);
-  transition: background 0.15s ease, transform 0.12s ease;
 }
 
-.studio-topbar .icon-btn:active {
-  background: rgba(0, 200, 240, 0.14);
-  transform: scale(0.94);
+.create-sheet-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
 }
 
-/* Clean Thumb-Friendly Mobile Bottom Sheets */
-@media (max-width: 680px) {
-  .modal-backdrop,
-  .word-hf-overlay,
-  .word-sec-overlay,
-  .pdf-pro-overlay,
-  .xl-chart-overlay {
-    align-items: flex-end !important;
-    padding: 0 !important;
-  }
-
-  .modal-backdrop > .modal-card,
-  .word-hf-overlay > .word-hf-card,
-  .word-sec-overlay > .word-hf-card,
-  .pdf-pro-overlay > .pdf-pro-card,
-  .xl-chart-overlay > .xl-chart-card {
-    width: 100% !important;
-    max-width: 100% !important;
-    border-radius: 20px 20px 0 0 !important;
-    border-bottom: none !important;
-    border-left: none !important;
-    border-right: none !important;
-    background: var(--bg-elevated) !important;
-    padding-bottom: max(14px, env(safe-area-inset-bottom)) !important;
-    animation: micahSheetSlideUp 0.2s cubic-bezier(0.2, 0.85, 0.3, 1);
-  }
-
-  .modal-backdrop > .modal-card::before,
-  .word-hf-overlay > .word-hf-card::before,
-  .word-sec-overlay > .word-hf-card::before,
-  .pdf-pro-overlay > .pdf-pro-card::before,
-  .xl-chart-overlay > .xl-chart-card::before {
-    content: '';
-    display: block;
-    width: 40px;
-    height: 4px;
-    border-radius: 999px;
-    background: rgba(145, 165, 189, 0.4);
-    margin: 8px auto 4px auto;
-  }
+.create-sheet-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ice-white);
+  cursor: pointer;
+  text-align: left;
 }
 
-@keyframes micahSheetSlideUp {
-  from {
-    transform: translateY(36px);
-    opacity: 0.6;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
+.create-sheet-item:active {
+  background: var(--bg-card);
+  border-color: var(--electric-cyan);
 }
 
-/* Accessible Focus Rings & Smooth Touch Buttons */
-.btn-lime,
-.word-hf-btn.lime,
-.pdf-pro-btn.lime,
-.xl-chart-act.lime {
-  background: var(--neon-lime) !important;
-  border-color: var(--neon-lime) !important;
-  color: #06142B !important;
-  font-weight: 800 !important;
+.create-sheet-item strong {
+  font-size: 13.5px;
 }
 
-@media print {
-  .micah-svg-icon,
-  .studio-icon-badge {
-    print-color-adjust: exact;
-  }
+.create-sheet-item > span:last-child {
+  font-size: 11px;
+  color: var(--steel-gray);
+}
+
+.create-sheet-wide {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+
+.create-sheet-wide-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.create-sheet-wide-text span {
+  font-size: 11.5px;
+  color: var(--steel-gray);
 }
