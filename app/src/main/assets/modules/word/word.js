@@ -413,7 +413,8 @@
     }
 
     // Inject cleanly into responsive .ribbon-row containers
-    const layoutRow = $('word-panel-layout') ? ($('word-panel-layout').querySelector('.ribbon-row') \vert{}\vert{}$('word-panel-layout')) : null;
+        const layoutPanel = $('word-panel-layout');
+    const layoutRow = layoutPanel ? (layoutPanel.querySelector('.ribbon-row') || layoutPanel) : null;
     if (layoutRow && !$('word-btn-hf')) {
       const btn = document.createElement('button');
       btn.id = 'word-btn-hf';
@@ -423,7 +424,8 @@
       layoutRow.appendChild(btn);
     }
 
-    const insertRow = $('word-panel-insert') ? ($('word-panel-insert').querySelector('.ribbon-row') \vert{}\vert{}$('word-panel-insert')) : null;
+        const insertPanel = $('word-panel-insert');
+    const insertRow = insertPanel ? (insertPanel.querySelector('.ribbon-row') || insertPanel) : null;
     if (insertRow) {
       if (!$('word-tbl-style')) {
         const sel = document.createElement('select');
