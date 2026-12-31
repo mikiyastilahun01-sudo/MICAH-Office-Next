@@ -1,5 +1,5 @@
 /* =========================================================================
-   MICAH Office Next — Word / DOCX Studio Styles
+   MICAH Office Next — Word / DOCX Studio Styles (60-30-10 Design System)
    ========================================================================= */
 
 .word-root {
@@ -11,33 +11,59 @@
   overflow: hidden;
 }
 
-.word-mini-btn {
-  width: 34px;
-  height: 34px;
-  font-size: 16px;
+.studio-top-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--studio-word, #168BFF);
+  box-shadow: 0 0 8px rgba(22, 139, 255, 0.7);
   flex-shrink: 0;
+}
+
+.word-top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.word-mini-btn {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+}
+
+.word-file-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 9px;
+  font-weight: 700;
 }
 
 /* Ribbon Tabs */
 .word-ribbon-tabs {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   padding: 0 10px;
-  background: #091B3A;
+  background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
 }
 
 .ribbon-tab {
   position: relative;
-  padding: 8px 12px;
+  padding: 9px 12px;
   background: transparent;
   border: none;
   color: var(--steel-gray);
   font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
+  transition: color 0.15s ease;
 }
 
 .ribbon-tab.active {
@@ -58,17 +84,17 @@
 .word-autosave-badge {
   margin-left: auto;
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--neon-lime);
-  opacity: 0.9;
-  padding: 2px 7px;
+  padding: 3px 8px;
   border-radius: 999px;
   background: rgba(150, 255, 0, 0.1);
+  border: 1px solid rgba(150, 255, 0, 0.22);
 }
 
 /* Ribbon Tool Panels */
 .word-ribbon-body {
-  background: var(--bg-surface);
+  background: var(--bg-elevated, #122952);
   border-bottom: 1px solid var(--border-subtle);
   padding: 7px 10px;
   flex-shrink: 0;
@@ -77,10 +103,10 @@
 .ribbon-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding-bottom: 1px;
+  padding-bottom: 2px;
 }
 
 .ribbon-row::-webkit-scrollbar {
@@ -88,9 +114,9 @@
 }
 
 .ribbon-select {
-  height: 32px;
-  padding: 0 8px;
-  border-radius: 7px;
+  height: 36px;
+  padding: 0 9px;
+  border-radius: 9px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-navy);
   color: var(--ice-white);
@@ -101,7 +127,7 @@
 }
 
 .ribbon-select-sm {
-  width: 58px;
+  width: 60px;
 }
 
 .ribbon-sep {
@@ -113,10 +139,10 @@
 }
 
 .rib-btn {
-  height: 32px;
-  min-width: 32px;
-  padding: 0 9px;
-  border-radius: 7px;
+  height: 36px;
+  min-width: 36px;
+  padding: 0 10px;
+  border-radius: 9px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-navy);
   color: var(--ice-white);
@@ -127,7 +153,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 5px;
   white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
 }
 
 .rib-btn:active {
@@ -137,34 +165,34 @@
 .rib-btn.active {
   background: var(--electric-blue);
   border-color: var(--electric-cyan);
-  color: #fff;
+  color: #ffffff;
 }
 
 .rib-btn-accent {
-  border-color: rgba(0, 200, 240, 0.5);
+  border-color: rgba(0, 200, 240, 0.35);
   color: var(--electric-cyan);
 }
 
 .rib-btn-danger {
-  border-color: rgba(255, 77, 106, 0.45);
+  border-color: rgba(255, 77, 106, 0.38);
   color: #FF7A90;
 }
 
 .rib-color-wrap {
   height: 32px;
-  padding: 0 6px;
+  padding: 0 7px;
   border-radius: 7px;
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-navy);
+  background: transparent;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
   cursor: pointer;
+  color: var(--ice-white);
 }
 
 .rib-color-lbl {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   color: var(--ice-white);
 }
@@ -181,8 +209,9 @@
 .rib-field {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   font-size: 11.5px;
+  font-weight: 600;
   color: var(--steel-gray);
   flex-shrink: 0;
 }
@@ -196,13 +225,18 @@
   flex-shrink: 0;
 }
 
+.word-icon-flip {
+  display: inline-flex;
+  transform: rotate(180deg);
+}
+
 /* Find & Replace Bar */
 .word-find-bar {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 8px 10px;
-  background: #0A1E40;
+  background: var(--bg-surface);
   border-bottom: 1px solid var(--border-strong);
   flex-shrink: 0;
 }
@@ -216,13 +250,13 @@
 .word-find-input {
   flex: 1;
   min-width: 0;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 7px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 9px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-navy);
   color: var(--ice-white);
-  font-size: 12.5px;
+  font-size: 13px;
   outline: none;
 }
 
@@ -243,8 +277,8 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  background: #051024;
-  padding: 12px 10px 48px;
+  background: #040D1E;
+  padding: 12px 10px 56px;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -260,9 +294,9 @@
   background: #ffffff;
   color: #111827;
   border-radius: 4px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.48);
   min-height: 72vh;
-  font-family: 'NotoSansEthiopic', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'NotoSansEthiopic', 'Noto Sans Ethiopic', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
 /* Reflow vs True Paper Width */
@@ -347,16 +381,6 @@
   vertical-align: top;
 }
 
-.word-paper-sheet .ql-editor tr:first-child td {
-  background: rgba(22, 139, 255, 0.08);
-}
-
-/* Custom Quill Font Classes */
-.ql-font-ethiopic { font-family: 'NotoSansEthiopic', sans-serif; }
-.ql-font-sans-serif { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'NotoSansEthiopic', sans-serif; }
-.ql-font-serif { font-family: Georgia, 'Times New Roman', 'NotoSansEthiopic', serif; }
-.ql-font-monospace { font-family: ui-monospace, Consolas, 'Courier New', 'NotoSansEthiopic', monospace; }
-
 /* Non-Destructive Search Highlight Overlay */
 .word-search-overlay {
   position: absolute;
@@ -382,17 +406,18 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 5px 12px;
-  background: #081833;
+  padding: 6px 12px;
+  background: var(--bg-surface);
   border-top: 1px solid var(--border-subtle);
   font-size: 11px;
+  font-weight: 600;
   color: var(--steel-gray);
   flex-shrink: 0;
 }
 
-/* File Actions Modal */
+/* File Actions Bottom Sheet / Modal */
 .word-file-card {
-  max-width: 400px;
+  max-width: 420px;
 }
 
 .word-file-head {
@@ -404,12 +429,23 @@
 
 .word-file-head h3 {
   margin: 0;
+  font-size: 16px;
 }
 
 .word-file-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 9px;
+}
+
+.word-sheet-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  border-radius: 12px;
+  font-weight: 700;
 }
 
 .word-grid-wide {
