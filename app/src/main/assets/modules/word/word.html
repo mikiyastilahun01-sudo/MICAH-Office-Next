@@ -1,23 +1,28 @@
 <div class="word-root">
   <!-- Studio Top Bar -->
   <header class="studio-topbar no-print">
-    <button id="word-btn-back" class="icon-btn" type="button" title="Back">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
-        <polyline points="15 18 9 12 15 6"/>
-      </svg>
+    <button id="word-btn-back" class="icon-btn" type="button" title="Back" aria-label="Back">
+      <span data-icon="chevron-left" data-icon-size="20"></span>
     </button>
 
+    <span class="studio-top-dot" aria-hidden="true"></span>
     <input id="word-doc-title" class="studio-doc-title" type="text" value="Untitled.docx" aria-label="Document Title" />
 
-    <button id="word-btn-undo" class="icon-btn word-mini-btn" type="button" title="Undo">&#8630;</button>
-    <button id="word-btn-redo" class="icon-btn word-mini-btn" type="button" title="Redo">&#8631;</button>
-    <button id="word-btn-find-toggle" class="icon-btn word-mini-btn" type="button" title="Find &amp; Replace">
-      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2">
-        <circle cx="11" cy="11" r="7"/>
-        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-      </svg>
-    </button>
-    <button id="word-btn-file-menu" class="btn btn-sm btn-primary" type="button" data-i18n="word.fileMenu">File</button>
+    <div class="word-top-actions">
+      <button id="word-btn-undo" class="icon-btn word-mini-btn" type="button" title="Undo" aria-label="Undo">
+        <span data-icon="undo" data-icon-size="18"></span>
+      </button>
+      <button id="word-btn-redo" class="icon-btn word-mini-btn" type="button" title="Redo" aria-label="Redo">
+        <span data-icon="redo" data-icon-size="18"></span>
+      </button>
+      <button id="word-btn-find-toggle" class="icon-btn word-mini-btn" type="button" title="Find &amp; Replace" aria-label="Find &amp; Replace">
+        <span data-icon="search" data-icon-size="18"></span>
+      </button>
+      <button id="word-btn-file-menu" class="btn btn-sm btn-primary word-file-trigger" type="button">
+        <span data-icon="folder-open" data-icon-size="15"></span>
+        <span data-i18n="word.fileMenu">File</span>
+      </button>
+    </div>
   </header>
 
   <!-- Ribbon Tab Bar -->
@@ -59,61 +64,85 @@
           <option value="36px">36</option>
         </select>
 
-        <span class="ribbon-sep"></span>
+        <div class="ui-pill-group" role="group" aria-label="Text Style">
+          <button class="rib-btn" data-fmt="bold" type="button" title="Bold"><span data-icon="bold" data-icon-size="16"></span></button>
+          <button class="rib-btn" data-fmt="italic" type="button" title="Italic"><span data-icon="italic" data-icon-size="16"></span></button>
+          <button class="rib-btn" data-fmt="underline" type="button" title="Underline"><span data-icon="underline" data-icon-size="16"></span></button>
+          <button class="rib-btn" data-fmt="strike" type="button" title="Strikethrough"><span data-icon="strike" data-icon-size="16"></span></button>
+        </div>
 
-        <button class="rib-btn" data-fmt="bold" type="button" title="Bold"><strong>B</strong></button>
-        <button class="rib-btn" data-fmt="italic" type="button" title="Italic"><em>I</em></button>
-        <button class="rib-btn" data-fmt="underline" type="button" title="Underline"><u>U</u></button>
-        <button class="rib-btn" data-fmt="strike" type="button" title="Strikethrough"><s>S</s></button>
-        <button class="rib-btn" data-script="super" type="button" title="Superscript">X<sup>2</sup></button>
-        <button class="rib-btn" data-script="sub" type="button" title="Subscript">X<sub>2</sub></button>
+        <div class="ui-pill-group" role="group" aria-label="Subscript and Superscript">
+          <button class="rib-btn" data-script="super" type="button" title="Superscript">X<sup>2</sup></button>
+          <button class="rib-btn" data-script="sub" type="button" title="Subscript">X<sub>2</sub></button>
+        </div>
 
-        <span class="ribbon-sep"></span>
+        <div class="ui-pill-group" role="group" aria-label="Colors">
+          <label class="rib-color-wrap" title="Text Color">
+            <span class="rib-color-lbl">A</span>
+            <input id="word-fmt-color" type="color" value="#111827" />
+          </label>
+          <label class="rib-color-wrap rib-hl-wrap" title="Highlight Color">
+            <span data-icon="highlighter" data-icon-size="15"></span>
+            <input id="word-fmt-bg" type="color" value="#fff59d" />
+          </label>
+          <button id="word-btn-clear-bg" class="rib-btn" type="button" title="Remove Highlight">No HL</button>
+        </div>
 
-        <label class="rib-color-wrap" title="Text Color">
-          <span class="rib-color-lbl">A</span>
-          <input id="word-fmt-color" type="color" value="#111827" />
-        </label>
-        <label class="rib-color-wrap rib-hl-wrap" title="Highlight Color">
-          <span class="rib-color-lbl">HL</span>
-          <input id="word-fmt-bg" type="color" value="#fff59d" />
-        </label>
-        <button id="word-btn-clear-bg" class="rib-btn" type="button" title="Remove Highlight">No HL</button>
+        <div class="ui-pill-group" role="group" aria-label="Alignment">
+          <button class="rib-btn" data-align="" type="button" title="Align Left"><span data-icon="align-left" data-icon-size="16"></span></button>
+          <button class="rib-btn" data-align="center" type="button" title="Align Center"><span data-icon="align-center" data-icon-size="16"></span></button>
+          <button class="rib-btn" data-align="right" type="button" title="Align Right"><span data-icon="align-right" data-icon-size="16"></span></button>
+          <button class="rib-btn" data-align="justify" type="button" title="Justify"><span data-icon="align-justify" data-icon-size="16"></span></button>
+        </div>
 
-        <span class="ribbon-sep"></span>
+        <div class="ui-pill-group" role="group" aria-label="Lists">
+          <button class="rib-btn" data-list="bullet" type="button" title="Bullet List"><span data-icon="list" data-icon-size="16"></span></button>
+          <button class="rib-btn" data-list="ordered" type="button" title="Numbered List"><span data-icon="list-ordered" data-icon-size="16"></span></button>
+          <button class="rib-btn" data-list="check" type="button" title="Checklist"><span data-icon="list-checks" data-icon-size="16"></span></button>
+        </div>
 
-        <button class="rib-btn" data-align="" type="button" title="Align Left">&#8676;</button>
-        <button class="rib-btn" data-align="center" type="button" title="Align Center">&#8596;</button>
-        <button class="rib-btn" data-align="right" type="button" title="Align Right">&#8677;</button>
-        <button class="rib-btn" data-align="justify" type="button" title="Justify">&#8801;</button>
-
-        <span class="ribbon-sep"></span>
-
-        <button class="rib-btn" data-list="bullet" type="button" title="Bullet List">&bull; List</button>
-        <button class="rib-btn" data-list="ordered" type="button" title="Numbered List">1. List</button>
-        <button class="rib-btn" data-list="check" type="button" title="Checklist">&#9745; Check</button>
-        <button class="rib-btn" data-indent="-1" type="button" title="Decrease Indent">&larr;Tab</button>
-        <button class="rib-btn" data-indent="+1" type="button" title="Increase Indent">Tab&rarr;</button>
-        <button class="rib-btn" data-fmt="blockquote" type="button" title="Quote">&ldquo;Quote</button>
-        <button id="word-btn-clear-fmt" class="rib-btn" type="button" title="Clear Formatting">Clear</button>
+        <div class="ui-pill-group" role="group" aria-label="Indent and Formatting">
+          <button class="rib-btn" data-indent="-1" type="button" title="Decrease Indent"><span data-icon="indent-dec" data-icon-size="16"></span></button>
+          <button class="rib-btn" data-indent="+1" type="button" title="Increase Indent"><span data-icon="indent-inc" data-icon-size="16"></span></button>
+          <button class="rib-btn" data-fmt="blockquote" type="button" title="Quote"><span data-icon="quote" data-icon-size="15"></span></button>
+          <button id="word-btn-clear-fmt" class="rib-btn" type="button" title="Clear Formatting"><span data-icon="remove-format" data-icon-size="16"></span></button>
+        </div>
       </div>
     </div>
 
     <!-- TAB 2: INSERT -->
     <div id="word-panel-insert" class="ribbon-panel hidden">
       <div class="ribbon-row">
-        <button id="word-ins-image" class="rib-btn rib-btn-accent" type="button" data-i18n="word.insImage">+ Image</button>
-        <button id="word-ins-table" class="rib-btn rib-btn-accent" type="button" data-i18n="word.insTable">+ Table</button>
-        <span class="ribbon-sep"></span>
-        <button id="word-tbl-add-row" class="rib-btn" type="button" data-i18n="word.tblAddRow">+ Row</button>
-        <button id="word-tbl-add-col" class="rib-btn" type="button" data-i18n="word.tblAddCol">+ Col</button>
-        <button id="word-tbl-del-row" class="rib-btn" type="button" data-i18n="word.tblDelRow">- Row</button>
-        <button id="word-tbl-del-col" class="rib-btn" type="button" data-i18n="word.tblDelCol">- Col</button>
-        <button id="word-tbl-del-all" class="rib-btn rib-btn-danger" type="button" data-i18n="word.tblDelete">Del Table</button>
-        <span class="ribbon-sep"></span>
-        <button id="word-ins-link" class="rib-btn" type="button" data-i18n="word.insLink">+ Link</button>
-        <button id="word-ins-hr" class="rib-btn" type="button" data-i18n="word.insDivider">+ Divider</button>
-        <button id="word-ins-date" class="rib-btn" type="button" data-i18n="word.insDate">+ Date</button>
+        <button id="word-ins-image" class="rib-btn rib-btn-accent" type="button">
+          <span data-icon="image" data-icon-size="15"></span>
+          <span data-i18n="word.insImage">+ Image</span>
+        </button>
+        <button id="word-ins-table" class="rib-btn rib-btn-accent" type="button">
+          <span data-icon="grid" data-icon-size="15"></span>
+          <span data-i18n="word.insTable">+ Table</span>
+        </button>
+
+        <div class="ui-pill-group" role="group" aria-label="Table Controls">
+          <button id="word-tbl-add-row" class="rib-btn" type="button" data-i18n="word.tblAddRow">+ Row</button>
+          <button id="word-tbl-add-col" class="rib-btn" type="button" data-i18n="word.tblAddCol">+ Col</button>
+          <button id="word-tbl-del-row" class="rib-btn" type="button" data-i18n="word.tblDelRow">- Row</button>
+          <button id="word-tbl-del-col" class="rib-btn" type="button" data-i18n="word.tblDelCol">- Col</button>
+          <button id="word-tbl-del-all" class="rib-btn rib-btn-danger" type="button" title="Delete Table">
+            <span data-icon="trash" data-icon-size="15"></span>
+          </button>
+        </div>
+
+        <div class="ui-pill-group" role="group" aria-label="Insert Elements">
+          <button id="word-ins-link" class="rib-btn" type="button">
+            <span data-icon="link" data-icon-size="15"></span>
+            <span data-i18n="word.insLink">+ Link</span>
+          </button>
+          <button id="word-ins-hr" class="rib-btn" type="button" data-i18n="word.insDivider">+ Divider</button>
+          <button id="word-ins-date" class="rib-btn" type="button">
+            <span data-icon="calendar" data-icon-size="15"></span>
+            <span data-i18n="word.insDate">+ Date</span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -161,14 +190,22 @@
     <!-- TAB 4: VIEW -->
     <div id="word-panel-view" class="ribbon-panel hidden">
       <div class="ribbon-row">
-        <button id="word-view-zoom-out" class="rib-btn" type="button">Zoom -</button>
-        <span id="word-view-zoom-label" class="rib-zoom-lbl">100%</span>
-        <button id="word-view-zoom-in" class="rib-btn" type="button">Zoom +</button>
-        <button id="word-view-zoom-reset" class="rib-btn" type="button">Fit</button>
-        <span class="ribbon-sep"></span>
+        <div class="ui-pill-group" role="group" aria-label="Zoom">
+          <button id="word-view-zoom-out" class="rib-btn" type="button" title="Zoom Out"><span data-icon="zoom-out" data-icon-size="16"></span></button>
+          <span id="word-view-zoom-label" class="rib-zoom-lbl">100%</span>
+          <button id="word-view-zoom-in" class="rib-btn" type="button" title="Zoom In"><span data-icon="zoom-in" data-icon-size="16"></span></button>
+          <button id="word-view-zoom-reset" class="rib-btn" type="button">Fit</button>
+        </div>
+
         <button id="word-view-mode" class="rib-btn rib-btn-accent" type="button" data-i18n="word.mobileReflow">Mobile Reflow</button>
-        <button id="word-view-dark-paper" class="rib-btn" type="button" data-i18n="word.darkPaper">Dark Paper</button>
-        <button id="word-view-open-find" class="rib-btn" type="button" data-i18n="word.findReplace">Find &amp; Replace</button>
+        <button id="word-view-dark-paper" class="rib-btn" type="button">
+          <span data-icon="moon" data-icon-size="15"></span>
+          <span data-i18n="word.darkPaper">Dark Paper</span>
+        </button>
+        <button id="word-view-open-find" class="rib-btn" type="button">
+          <span data-icon="search" data-icon-size="15"></span>
+          <span data-i18n="word.findReplace">Find &amp; Replace</span>
+        </button>
       </div>
     </div>
   </div>
@@ -178,9 +215,15 @@
     <div class="word-find-row">
       <input id="word-find-input" class="word-find-input" type="search" data-i18n-placeholder="word.findPlaceholder" placeholder="Find text..." autocomplete="off" />
       <span id="word-find-count" class="word-find-count">0 / 0</span>
-      <button id="word-find-prev" class="rib-btn" type="button" title="Previous Match">&#9650;</button>
-      <button id="word-find-next" class="rib-btn" type="button" title="Next Match">&#9660;</button>
-      <button id="word-find-close" class="rib-btn" type="button" title="Close">&times;</button>
+      <button id="word-find-prev" class="rib-btn" type="button" title="Previous Match">
+        <span class="word-icon-flip" data-icon="chevron-down" data-icon-size="16"></span>
+      </button>
+      <button id="word-find-next" class="rib-btn" type="button" title="Next Match">
+        <span data-icon="chevron-down" data-icon-size="16"></span>
+      </button>
+      <button id="word-find-close" class="rib-btn" type="button" title="Close">
+        <span data-icon="x" data-icon-size="16"></span>
+      </button>
     </div>
     <div class="word-find-row">
       <input id="word-replace-input" class="word-find-input" type="text" data-i18n-placeholder="word.replacePlaceholder" placeholder="Replace with..." autocomplete="off" />
@@ -207,22 +250,45 @@
     <span id="word-stat-pageinfo">A4 &bull; Portrait</span>
   </footer>
 
-  <!-- File Actions Modal (Open / Save / Save As / Export DOCX / PDF / TXT / Share) -->
+  <!-- File Actions Bottom Sheet / Modal -->
   <div id="word-file-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true">
     <div class="modal-card word-file-card">
       <div class="word-file-head">
         <h3 data-i18n="word.fileActionsTitle">Document Actions</h3>
-        <button id="word-file-close" class="icon-btn" type="button" aria-label="Close">&times;</button>
+        <button id="word-file-close" class="icon-btn" type="button" aria-label="Close">
+          <span data-icon="x" data-icon-size="18"></span>
+        </button>
       </div>
 
       <div class="word-file-grid">
-        <button id="word-act-new" class="btn btn-ghost" type="button" data-i18n="word.actNew">New Blank</button>
-        <button id="word-act-open" class="btn btn-ghost" type="button" data-i18n="word.actOpen">Open .DOCX / .TXT</button>
-        <button id="word-act-save" class="btn btn-primary" type="button" data-i18n="common.save">Save</button>
-        <button id="word-act-saveas" class="btn btn-primary" type="button" data-i18n="word.actSaveAsDocx">Save As .DOCX</button>
-        <button id="word-act-export-pdf" class="btn btn-lime" type="button" data-i18n="word.actExportPdf">Export / Print PDF</button>
-        <button id="word-act-export-txt" class="btn btn-ghost" type="button" data-i18n="word.actExportTxt">Export .TXT</button>
-        <button id="word-act-share-docx" class="btn btn-cyan word-grid-wide" type="button" data-i18n="word.actShareDocx">Share as .DOCX</button>
+        <button id="word-act-new" class="btn btn-ghost word-sheet-btn" type="button">
+          <span data-icon="plus" data-icon-size="17"></span>
+          <span data-i18n="word.actNew">New Blank</span>
+        </button>
+        <button id="word-act-open" class="btn btn-ghost word-sheet-btn" type="button">
+          <span data-icon="folder-open" data-icon-size="17"></span>
+          <span data-i18n="word.actOpen">Open .DOCX / .DOC</span>
+        </button>
+        <button id="word-act-save" class="btn btn-primary word-sheet-btn" type="button">
+          <span data-icon="save" data-icon-size="17"></span>
+          <span data-i18n="common.save">Save</span>
+        </button>
+        <button id="word-act-saveas" class="btn btn-primary word-sheet-btn" type="button">
+          <span data-icon="file-down" data-icon-size="17"></span>
+          <span data-i18n="word.actSaveAsDocx">Save As .DOCX</span>
+        </button>
+        <button id="word-act-export-pdf" class="btn btn-lime word-sheet-btn" type="button">
+          <span data-icon="printer" data-icon-size="17"></span>
+          <span data-i18n="word.actExportPdf">Export / Print PDF</span>
+        </button>
+        <button id="word-act-export-txt" class="btn btn-ghost word-sheet-btn" type="button">
+          <span data-icon="file-text" data-icon-size="17"></span>
+          <span data-i18n="word.actExportTxt">Export .TXT</span>
+        </button>
+        <button id="word-act-share-docx" class="btn btn-cyan word-grid-wide word-sheet-btn" type="button">
+          <span data-icon="share" data-icon-size="17"></span>
+          <span data-i18n="word.actShareDocx">Share as .DOCX</span>
+        </button>
       </div>
     </div>
   </div>
