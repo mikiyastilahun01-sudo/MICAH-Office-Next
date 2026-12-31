@@ -1,157 +1,72 @@
 /* =========================================================================
-   Home Dashboard 60-30-10 Polish, Studio Accents & Quick Create FAB
+   Unified Studio Accents, SVG Button Alignment & Cross-Studio Polish (UI-4)
    ========================================================================= */
 
-.home-shell .top-bar {
+.studio-top-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.studio-dot-excel  { background: var(--studio-excel);  box-shadow: 0 0 8px rgba(34, 197, 94, 0.7); }
+.studio-dot-slides { background: var(--studio-slides); box-shadow: 0 0 8px rgba(255, 122, 61, 0.7); }
+.studio-dot-pdf    { background: var(--studio-pdf);    box-shadow: 0 0 8px rgba(255, 77, 106, 0.7); }
+.studio-dot-scan   { background: var(--studio-scan);   box-shadow: 0 0 8px rgba(0, 200, 240, 0.7); }
+
+.studio-top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.studio-topbar-cta,
+.studio-sheet-btn,
+.xl-btn,
+.sl-btn,
+.pdf-tbtn,
+.scan-tool-btn,
+.sl-strip-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.studio-sheet-btn {
+  min-height: 42px;
+  border-radius: 11px;
+  font-weight: 700;
+}
+
+.icon-flip-x {
+  display: inline-flex;
+  transform: scaleX(-1);
+}
+
+/* Harmonized Ribbon Surfaces across Excel, Slides & PDF */
+.xl-ribbon-tabs,
+.sl-ribbon-tabs,
+.pdf-toolbar {
   background: var(--bg-surface) !important;
   border-bottom: 1px solid var(--border-subtle) !important;
 }
 
-.home-shell .hero-card {
-  background: linear-gradient(135deg, #0E2244 0%, #091936 100%) !important;
-  border: 1px solid var(--border-subtle) !important;
-  border-radius: 16px !important;
-}
-
-.home-shell .studio-card {
-  background: var(--bg-surface) !important;
-  border: 1px solid var(--border-subtle) !important;
-  border-radius: 15px !important;
-  transition: transform 0.14s ease, border-color 0.16s ease, background 0.16s ease;
-}
-
-.home-shell .studio-card:active {
-  transform: scale(0.97);
+.xl-ribbon-body,
+.sl-ribbon-body {
   background: var(--bg-elevated) !important;
-  border-color: var(--border-strong) !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
 }
 
-.studio-icon-badge.studio-word   { background: var(--studio-word-bg) !important;   color: var(--studio-word) !important; }
-.studio-icon-badge.studio-excel  { background: var(--studio-excel-bg) !important;  color: var(--studio-excel) !important; }
-.studio-icon-badge.studio-slides { background: var(--studio-slides-bg) !important; color: var(--studio-slides) !important; }
-.studio-icon-badge.studio-scan   { background: var(--studio-scan-bg) !important;   color: var(--studio-scan) !important; }
-.studio-icon-badge.studio-pdf    { background: var(--studio-pdf-bg) !important;    color: var(--studio-pdf) !important; }
-
-.template-card-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
+.ui-pill-group .pdf-tbtn {
+  border-color: transparent;
+  background: transparent;
+  height: 32px;
+  border-radius: 7px;
 }
 
-.template-card .studio-icon-badge {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-}
-
-.file-row .studio-icon-badge {
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-}
-
-.file-ext-pill {
-  display: inline-block;
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: rgba(145, 165, 189, 0.15);
-  color: var(--ice-white);
-  font-size: 10px;
-  font-weight: 700;
-  margin-right: 4px;
-}
-
-.home-content {
-  padding-bottom: 88px !important;
-}
-
-/* Neon Lime Quick Create FAB */
-.home-fab {
-  position: fixed;
-  right: 18px;
-  bottom: max(20px, calc(16px + env(safe-area-inset-bottom)));
-  z-index: 60;
-  width: 56px;
-  height: 56px;
-  border-radius: 18px;
-  border: none;
-  background: var(--neon-lime);
-  color: #06142B;
-  box-shadow: 0 10px 24px rgba(150, 255, 0, 0.32), 0 4px 12px rgba(0, 0, 0, 0.45);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: transform 0.14s ease;
-}
-
-.home-fab:active {
-  transform: scale(0.92);
-}
-
-/* Quick Create Bottom Sheet */
-.create-sheet-hdr {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-
-.create-sheet-hdr h3 {
-  margin: 0;
-  font-size: 16px;
-  color: var(--ice-white);
-}
-
-.create-sheet-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.create-sheet-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 12px;
-  border-radius: 14px;
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
-  color: var(--ice-white);
-  cursor: pointer;
-  text-align: left;
-}
-
-.create-sheet-item:active {
-  background: var(--bg-card);
-  border-color: var(--electric-cyan);
-}
-
-.create-sheet-item strong {
-  font-size: 13.5px;
-}
-
-.create-sheet-item > span:last-child {
-  font-size: 11px;
-  color: var(--steel-gray);
-}
-
-.create-sheet-wide {
-  grid-column: 1 / -1;
-  flex-direction: row;
-  align-items: center;
-  gap: 12px;
-}
-
-.create-sheet-wide-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.create-sheet-wide-text span {
-  font-size: 11.5px;
-  color: var(--steel-gray);
+.ui-pill-group .pdf-tbtn.active {
+  background: var(--electric-blue);
+  color: #ffffff;
 }
