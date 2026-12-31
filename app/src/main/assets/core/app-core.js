@@ -1,10 +1,31 @@
 /**
  * MICAH Office Next — Core Shell Controller & Dynamic Studio Loader
- * Manages Home UI, templates, recovered drafts, recent files, Open-With routing,
- * lazy loading of offline vendor engines + studio modules, and shared dialogs.
+ * Manages Home UI, Quick Create Bottom Sheet, unified SVG icons, templates,
+ * recovered drafts, recent files, Open-With routing, and lazy studio loading.
  */
 (function (global) {
   'use strict';
+
+  if (global.MicahI18n && typeof global.MicahI18n.extendDictionary === 'function') {
+    global.MicahI18n.extendDictionary(
+      {
+        'home.createTitle': 'Create New',
+        'home.createWord': 'Word Doc',
+        'home.createExcel': 'Excel Sheet',
+        'home.createSlides': 'Slides Deck',
+        'home.createScan': 'Scan & OCR',
+        'home.createPdf': 'Open PDF & Pro Tools'
+      },
+      {
+        'home.createTitle': 'አዲስ ፍጠር',
+        'home.createWord': 'አዲስ Word ሰነድ',
+        'home.createExcel': 'አዲስ Excel ሠንጠረዥ',
+        'home.createSlides': 'አዲስ Slides ማቅረቢያ',
+        'home.createScan': 'ካሜራ Scan እና OCR',
+        'home.createPdf': 'PDF ክፈት እና Pro መሣሪያዎች'
+      }
+    );
+  }
 
   const MODULE_SPECS = {
     word: {
@@ -88,7 +109,8 @@
     const units = ['B', 'KB', 'MB', 'GB'];
     const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
     const val = n / Math.pow(1024, i);
-    return `${val >= 10 || i === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[i]}`;
+    const rounded = (val >= 10 || i === 0) ? val.toFixed(0) : val.toFixed(1);
+    return rounded + ' ' + units[i];
   }
 
   function formatRelativeDate(ts) {
@@ -99,6 +121,21 @@
       ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   }
 
+  function buildStudioIconHtml(modName, size) {
+    if (global.MicahIcons && typeof global.MicahIcons.studioBadge === 'function') {
+      return global.MicahIcons.studioBadge(modName, size || 18);
+    }
+    const lbl = escapeHtml(String(modName || 'FILE').slice(0, 4).toUpperCase());
+    return '<div class="file-ext-badge">' + lbl + '</div>';
+  }
+
+  function buildRemoveIconHtml() {
+    if (global.MicahIcons && typeof global.MicahIcons.svg === 'function') {
+      return global.MicahIcons.svg('x', { size: 15 });
+    }
+    return '&times;';
+  }
+
   // =========================================================================
   // Shared UI: Toast, Progress Overlay & Custom Confirm / Prompt Dialogs
   // =========================================================================
@@ -107,7 +144,7 @@
     const container = document.getElementById('toast-container');
     if (!container) return;
     const el = document.createElement('div');
-    el.className = `toast ${type === 'error' ? 'toast-error' : (type === 'success' ? 'toast-success' : '')}`;
+    el.className = 'toast ' + (type === 'error' ? 'toast-error' : (type === 'success' ? 'toast-success' : ''));
     el.textContent = String(message || '');
     container.appendChild(el);
     setTimeout(() => {
@@ -130,7 +167,7 @@
     if (barWrap && barFill) {
       if (typeof percent === 'number' && Number.isFinite(percent)) {
         barWrap.classList.remove('hidden');
-        barFill.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+        barFill.style.width = Math.max(0, Math.min(100, percent)) + '%';
       } else {
         barWrap.classList.add('hidden');
         barFill.style.width = '0%';
@@ -146,7 +183,7 @@
     if (subEl && sub !== undefined) subEl.textContent = sub;
     if (barWrap && barFill && typeof percent === 'number') {
       barWrap.classList.remove('hidden');
-      barFill.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+      barFill.style.width = Math.max(0, Math.min(100, percent)) + '%';
     }
   }
 
@@ -238,7 +275,7 @@
         loadedStyles.add(href);
         resolve();
       };
-      link.onerror = () => reject(new Error(`Failed to load stylesheet: ${href}`));
+      link.onerror = () => reject(new Error('Failed to load stylesheet: ' + href));
       document.head.appendChild(link);
     });
   }
@@ -253,7 +290,7 @@
         loadedScripts.add(src);
         resolve();
       };
-      script.onerror = () => reject(new Error(`Failed to load script: ${src}`));
+      script.onerror = () => reject(new Error('Failed to load script: ' + src));
       document.body.appendChild(script);
     });
   }
@@ -262,7 +299,7 @@
     if (htmlCache.has(path)) return htmlCache.get(path);
     const resp = await fetch(path);
     if (!resp.ok) {
-      throw new Error(`Module view missing (${resp.status}): ${path}`);
+      throw new Error('Module view missing (' + resp.status + '): ' + path);
     }
     const text = await resp.text();
     htmlCache.set(path, text);
@@ -275,23 +312,22 @@
   async function openModule(moduleName, launchOptions = {}) {
     const spec = MODULE_SPECS[moduleName];
     if (!spec) {
-      toast(`Unknown module: ${moduleName}`, 'error');
+      toast('Unknown module: ' + moduleName, 'error');
       return;
     }
 
-    showLoading(t('common.loading'), `${moduleName.toUpperCase()} Studio`);
+    closeCreateSheet();
+    showLoading(t('common.loading'), moduleName.toUpperCase() + ' Studio');
 
     try {
-      // Cleanly unmount any previously active studio
       if (activeModuleApi && typeof activeModuleApi.unmount === 'function') {
         try {
           await activeModuleApi.unmount();
         } catch (err) {
-          console.error(`Error unmounting ${activeModuleName}:`, err);
+          console.error('Error unmounting ' + activeModuleName + ':', err);
         }
       }
 
-      // Load module CSS + offline vendor engines sequentially (preserves script dependency order)
       for (const cssPath of spec.css) {
         await loadStylesheet(cssPath);
       }
@@ -313,18 +349,18 @@
       homeView.classList.add('hidden');
       workspaceView.classList.remove('hidden');
 
-      if (global.MicahI18n) {
-        global.MicahI18n.applyToDOM(mountEl);
-      }
+      if (global.MicahI18n) global.MicahI18n.applyToDOM(mountEl);
+      if (global.MicahIcons) global.MicahIcons.hydrate(mountEl);
 
       activeModuleName = moduleName;
       activeModuleApi = moduleApi;
 
       hideLoading();
       await moduleApi.mount(mountEl, launchOptions);
+      if (global.MicahIcons) global.MicahIcons.hydrate(mountEl);
     } catch (err) {
       hideLoading();
-      console.error(`Failed to launch ${moduleName} studio:`, err);
+      console.error('Failed to launch ' + moduleName + ' studio:', err);
       toast(err.message || t('common.moduleNotReady', { name: moduleName }), 'error', 4000);
       await closeActiveModule(true);
     }
@@ -366,6 +402,25 @@
   }
 
   // =========================================================================
+  // Quick Create Bottom Sheet
+  // =========================================================================
+
+  function openCreateSheet() {
+    const m = document.getElementById('home-create-modal');
+    if (m) m.classList.remove('hidden');
+  }
+
+  function closeCreateSheet() {
+    const m = document.getElementById('home-create-modal');
+    if (m) m.classList.add('hidden');
+  }
+
+  function isCreateSheetOpen() {
+    const m = document.getElementById('home-create-modal');
+    return Boolean(m && !m.classList.contains('hidden'));
+  }
+
+  // =========================================================================
   // File Routing & Universal Open-File
   // =========================================================================
 
@@ -374,7 +429,7 @@
     const mime = String(fileMeta.mimeType || '').toLowerCase();
 
     if (ext === 'pdf' || mime === 'application/pdf') return 'pdf';
-    if (['docx', 'doc', 'txt'].includes(ext) || mime.includes('wordprocessingml') || mime === 'text/plain') return 'word';
+    if (['docx', 'doc', 'rtf', 'txt'].includes(ext) || mime.includes('wordprocessingml') || mime === 'application/msword' || mime.includes('rtf') || mime === 'text/plain') return 'word';
     if (['xlsx', 'xls', 'csv'].includes(ext) || mime.includes('spreadsheetml') || mime.includes('csv')) return 'excel';
     if (['pptx', 'ppt'].includes(ext) || mime.includes('presentationml')) return 'slides';
     if (['jpg', 'jpeg', 'png', 'webp'].includes(ext) || mime.startsWith('image/')) return 'scan';
@@ -392,6 +447,9 @@
       const result = await global.MicahBridge.file.openFilePicker([
         'application/pdf',
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/msword',
+        'application/rtf',
+        'text/rtf',
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'application/vnd.openxmlformats-officedocument.presentationml.presentation',
         'text/csv',
@@ -414,13 +472,16 @@
   function renderTemplates() {
     const strip = document.getElementById('templates-strip');
     if (!strip) return;
-    strip.innerHTML = QUICK_TEMPLATES.map((tpl) => `
-      <button class="template-card" data-tpl-id="${tpl.id}" data-tpl-module="${tpl.module}" type="button">
-        <span class="template-tag ${tpl.tagClass}">${tpl.tag}</span>
-        <strong>${escapeHtml(t(tpl.titleKey))}</strong>
-        <span class="tpl-desc">${escapeHtml(t(tpl.descKey))}</span>
-      </button>
-    `).join('');
+    strip.innerHTML = QUICK_TEMPLATES.map((tpl) => {
+      const icon = buildStudioIconHtml(tpl.module, 16);
+      return (
+        '<button class="template-card" data-tpl-id="' + tpl.id + '" data-tpl-module="' + tpl.module + '" type="button">' +
+          '<div class="template-card-top">' + icon + '<span class="template-tag ' + tpl.tagClass + '">' + tpl.tag + '</span></div>' +
+          '<strong>' + escapeHtml(t(tpl.titleKey)) + '</strong>' +
+          '<span class="tpl-desc">' + escapeHtml(t(tpl.descKey)) + '</span>' +
+        '</button>'
+      );
+    }).join('');
   }
 
   async function refreshDrafts() {
@@ -437,21 +498,23 @@
       }
 
       section.classList.remove('hidden');
+      const removeIcon = buildRemoveIconHtml();
       listEl.innerHTML = drafts.map((d) => {
         const mod = escapeHtml(d.module || 'word');
         const id = escapeHtml(d.draftId || 'autosave');
-        return `
-          <div class="file-row">
-            <div class="file-row-main" data-open-draft-module="${mod}" data-open-draft-id="${id}">
-              <div class="file-ext-badge">${mod.slice(0, 4).toUpperCase()}</div>
-              <div class="file-row-info">
-                <div class="file-row-name">${mod.toUpperCase()} &bull; ${id}</div>
-                <div class="file-row-meta">${escapeHtml(t('home.draftResume'))} &bull; ${formatBytes(d.size)} &bull; ${formatRelativeDate(d.lastModified)}</div>
-              </div>
-            </div>
-            <button class="row-action-btn" data-delete-draft-module="${mod}" data-delete-draft-id="${id}" type="button" title="Delete">&times;</button>
-          </div>
-        `;
+        const badge = buildStudioIconHtml(d.module || 'word', 18);
+        return (
+          '<div class="file-row">' +
+            '<div class="file-row-main" data-open-draft-module="' + mod + '" data-open-draft-id="' + id + '">' +
+              badge +
+              '<div class="file-row-info">' +
+                '<div class="file-row-name">' + mod.toUpperCase() + ' &bull; ' + id + '</div>' +
+                '<div class="file-row-meta">' + escapeHtml(t('home.draftResume')) + ' &bull; ' + formatBytes(d.size) + ' &bull; ' + formatRelativeDate(d.lastModified) + '</div>' +
+              '</div>' +
+            '</div>' +
+            '<button class="row-action-btn" data-delete-draft-module="' + mod + '" data-delete-draft-id="' + id + '" type="button" title="Delete">' + removeIcon + '</button>' +
+          '</div>'
+        );
       }).join('');
     } catch (err) {
       console.warn('Could not load drafts:', err);
@@ -481,29 +544,32 @@
     });
 
     if (recentFilesCache.length === 0) {
-      listEl.innerHTML = `<div class="empty-state">${escapeHtml(t('home.noRecent'))}</div>`;
+      listEl.innerHTML = '<div class="empty-state">' + escapeHtml(t('home.noRecent')) + '</div>';
       return;
     }
     if (filtered.length === 0) {
-      listEl.innerHTML = `<div class="empty-state">${escapeHtml(t('home.noMatch'))}</div>`;
+      listEl.innerHTML = '<div class="empty-state">' + escapeHtml(t('home.noMatch')) + '</div>';
       return;
     }
 
+    const removeIcon = buildRemoveIconHtml();
     listEl.innerHTML = filtered.map((item) => {
-      const ext = String(item.extension || 'file').toLowerCase();
+      const mod = (item.module || detectModuleForFile(item)).toLowerCase();
+      const ext = String(item.extension || 'file').toUpperCase().slice(0, 5);
       const uriEnc = encodeURIComponent(item.uri || '');
-      return `
-        <div class="file-row">
-          <div class="file-row-main" data-recent-uri="${uriEnc}">
-            <div class="file-ext-badge ext-${escapeHtml(ext)}">${escapeHtml(ext.slice(0, 4) || 'FILE')}</div>
-            <div class="file-row-info">
-              <div class="file-row-name">${escapeHtml(item.name || 'Untitled')}</div>
-              <div class="file-row-meta">${formatBytes(item.size)} &bull; ${formatRelativeDate(item.lastOpened)}</div>
-            </div>
-          </div>
-          <button class="row-action-btn" data-remove-recent="${uriEnc}" type="button" title="Remove">&times;</button>
-        </div>
-      `;
+      const badge = buildStudioIconHtml(mod, 18);
+      return (
+        '<div class="file-row">' +
+          '<div class="file-row-main" data-recent-uri="' + uriEnc + '">' +
+            badge +
+            '<div class="file-row-info">' +
+              '<div class="file-row-name">' + escapeHtml(item.name || 'Untitled') + '</div>' +
+              '<div class="file-row-meta"><span class="file-ext-pill">' + escapeHtml(ext) + '</span> ' + formatBytes(item.size) + ' &bull; ' + formatRelativeDate(item.lastOpened) + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<button class="row-action-btn" data-remove-recent="' + uriEnc + '" type="button" title="Remove">' + removeIcon + '</button>' +
+        '</div>'
+      );
     }).join('');
   }
 
@@ -519,6 +585,10 @@
   global.__micahHandleBack = function () {
     if (activeDialogResolver) {
       activeDialogResolver();
+      return 'handled';
+    }
+    if (isCreateSheetOpen()) {
+      closeCreateSheet();
       return 'handled';
     }
     if (global.MicahDiag && global.MicahDiag.isOpen()) {
@@ -541,6 +611,8 @@
   // =========================================================================
 
   document.addEventListener('DOMContentLoaded', () => {
+    if (global.MicahIcons) global.MicahIcons.hydrate(document);
+    if (global.MicahI18n) global.MicahI18n.applyToDOM(document);
     renderTemplates();
     refreshHomeLists();
 
@@ -551,7 +623,6 @@
       });
     }
 
-    // Hero buttons
     const btnOpenAny = document.getElementById('btn-open-any-file');
     if (btnOpenAny) btnOpenAny.addEventListener('click', pickAndOpenAnyFile);
 
@@ -560,7 +631,32 @@
       btnQuickScan.addEventListener('click', () => openModule('scan', { autoScan: true }));
     }
 
-    // Studio launcher cards
+    // Quick Create FAB & Bottom Sheet
+    const fabBtn = document.getElementById('btn-home-fab');
+    if (fabBtn) fabBtn.addEventListener('click', openCreateSheet);
+
+    const closeCreateBtn = document.getElementById('btn-close-create');
+    if (closeCreateBtn) closeCreateBtn.addEventListener('click', closeCreateSheet);
+
+    const createModal = document.getElementById('home-create-modal');
+    if (createModal) {
+      createModal.addEventListener('click', (e) => {
+        if (e.target === createModal) {
+          closeCreateSheet();
+          return;
+        }
+        const actBtn = e.target.closest('[data-create-action]');
+        if (!actBtn) return;
+        const target = actBtn.getAttribute('data-create-action');
+        closeCreateSheet();
+        if (target === 'word') openModule('word', { templateId: 'blank_doc' });
+        else if (target === 'excel') openModule('excel', { templateId: 'blank' });
+        else if (target === 'slides') openModule('slides', { templateId: 'blank' });
+        else if (target === 'scan') openModule('scan', { autoScan: true });
+        else if (target === 'pdf') openModule('pdf', {});
+      });
+    }
+
     document.querySelectorAll('[data-launch-module]').forEach((card) => {
       card.addEventListener('click', () => {
         const mod = card.getAttribute('data-launch-module');
@@ -568,7 +664,6 @@
       });
     });
 
-    // Quick template cards
     const templatesStrip = document.getElementById('templates-strip');
     if (templatesStrip) {
       templatesStrip.addEventListener('click', (e) => {
@@ -580,7 +675,6 @@
       });
     }
 
-    // Auto-saved drafts clicks
     const draftsList = document.getElementById('drafts-list');
     if (draftsList) {
       draftsList.addEventListener('click', async (e) => {
@@ -607,7 +701,6 @@
       });
     }
 
-    // Recent files search, filter, open & remove
     const searchInput = document.getElementById('recent-search-input');
     if (searchInput) {
       searchInput.addEventListener('input', () => {
@@ -662,11 +755,8 @@
       });
     }
 
-    // Listen for native Android events
     global.MicahBridge.on('openExternalFile', (fileMeta) => {
-      if (fileMeta && fileMeta.uri) {
-        openFileInStudio(fileMeta);
-      }
+      if (fileMeta && fileMeta.uri) openFileInStudio(fileMeta);
     });
 
     global.MicahBridge.on('appPause', () => {
@@ -679,7 +769,6 @@
       }
     });
 
-    // Signal native MainActivity/FileBridge that the shell is ready to receive Open-With intents
     global.MicahBridge.file.notifyWebShellReady();
   });
 
