@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#06142B" />
   <title>MICAH Office Next</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="core/theme.css" />
 </head>
 <body>
   <!-- ===================================================================
@@ -16,7 +17,7 @@
       <div class="brand-cluster">
         <div class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 48 48" width="32" height="32">
-            <path d="M8 4 H32 L40 12 V44 H8 Z" fill="#0C2144" stroke="#168BFF" stroke-width="2.5" />
+            <path d="M8 4 H32 L40 12 V44 H8 Z" fill="#0B1D3B" stroke="#168BFF" stroke-width="2.5" />
             <path d="M32 4 V12 H40 Z" fill="#96FF00" />
             <path d="M14 35 V17 H19 L24 26 L29 17 H34 V35 H29.5 V24 L24 32 L18.5 24 V35 Z" fill="#00C8F0" />
           </svg>
@@ -29,14 +30,11 @@
 
       <div class="top-actions">
         <button id="btn-lang-toggle" class="icon-pill" type="button" title="Switch Language">
+          <span class="btn-icon-slot" data-icon="globe" data-icon-size="15"></span>
           <span id="lang-label">አማርኛ</span>
         </button>
         <button id="btn-open-diag" class="icon-btn diag-btn" type="button" title="Diagnostics & Error Logs">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/>
-            <path d="M12 8v4"/>
-            <path d="M12 16h.01"/>
-          </svg>
+          <span data-icon="info" data-icon-size="20"></span>
           <span id="diag-error-badge" class="badge hidden">0</span>
         </button>
       </div>
@@ -51,19 +49,11 @@
         </div>
         <div class="hero-buttons">
           <button id="btn-open-any-file" class="btn btn-primary" type="button">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2">
-              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
-            </svg>
+            <span data-icon="folder-open" data-icon-size="18"></span>
             <span data-i18n="home.openFile">Open File</span>
           </button>
           <button id="btn-quick-scan" class="btn btn-lime" type="button">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2">
-              <path d="M3 7V5a2 2 0 0 1 2-2h2"/>
-              <path d="M17 3h2a2 2 0 0 1 2 2v2"/>
-              <path d="M21 17v2a2 2 0 0 1-2 2h-2"/>
-              <path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
-              <line x1="7" y1="12" x2="17" y2="12"/>
-            </svg>
+            <span data-icon="scan-text" data-icon-size="18"></span>
             <span data-i18n="home.quickScan">Quick Scan</span>
           </button>
         </div>
@@ -76,7 +66,7 @@
         </div>
         <div class="studio-grid">
           <button class="studio-card card-word" data-launch-module="word" type="button">
-            <div class="studio-icon">W</div>
+            <div class="studio-icon studio-icon-badge studio-word" data-icon="file-text" data-icon-size="22"></div>
             <div class="studio-meta">
               <strong data-i18n="studio.word.title">Word Studio</strong>
               <span data-i18n="studio.word.sub">DOCX Editor &amp; Export</span>
@@ -84,7 +74,7 @@
           </button>
 
           <button class="studio-card card-excel" data-launch-module="excel" type="button">
-            <div class="studio-icon">X</div>
+            <div class="studio-icon studio-icon-badge studio-excel" data-icon="sheet" data-icon-size="22"></div>
             <div class="studio-meta">
               <strong data-i18n="studio.excel.title">Excel Studio</strong>
               <span data-i18n="studio.excel.sub">400+ Formulas &amp; XLSX</span>
@@ -92,7 +82,7 @@
           </button>
 
           <button class="studio-card card-slides" data-launch-module="slides" type="button">
-            <div class="studio-icon">P</div>
+            <div class="studio-icon studio-icon-badge studio-slides" data-icon="presentation" data-icon-size="22"></div>
             <div class="studio-meta">
               <strong data-i18n="studio.slides.title">Slides Studio</strong>
               <span data-i18n="studio.slides.sub">PPTX Canvas &amp; Present</span>
@@ -100,7 +90,7 @@
           </button>
 
           <button class="studio-card card-scan" data-launch-module="scan" type="button">
-            <div class="studio-icon">S</div>
+            <div class="studio-icon studio-icon-badge studio-scan" data-icon="scan-text" data-icon-size="22"></div>
             <div class="studio-meta">
               <strong data-i18n="studio.scan.title">Scan Studio</strong>
               <span data-i18n="studio.scan.sub">ML Kit Scan &amp; OCR</span>
@@ -108,10 +98,10 @@
           </button>
 
           <button class="studio-card card-pdf studio-wide" data-launch-module="pdf" type="button">
-            <div class="studio-icon">PDF</div>
+            <div class="studio-icon studio-icon-badge studio-pdf" data-icon="file-badge" data-icon-size="22"></div>
             <div class="studio-meta">
               <strong data-i18n="studio.pdf.title">Universal PDF Reader &amp; Tools</strong>
-              <span data-i18n="studio.pdf.sub">Fast 1,000+ page / 100MB+ Native Renderer, Print &amp; PDF-to-Word OCR</span>
+              <span data-i18n="studio.pdf.sub">Fast 1,000+ page / 100MB+ Native Renderer, Sign, Merge/Split &amp; OCR</span>
             </div>
           </button>
         </div>
@@ -142,10 +132,7 @@
 
         <div class="recent-controls">
           <div class="search-box">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="11" cy="11" r="8"/>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-            </svg>
+            <span data-icon="search" data-icon-size="16"></span>
             <input id="recent-search-input" type="search" data-i18n-placeholder="home.searchPlaceholder" placeholder="Search recent files..." autocomplete="off" />
           </div>
           <div id="recent-filter-pills" class="filter-pills">
@@ -161,6 +148,54 @@
         <div id="recent-files-list" class="recent-list"></div>
       </section>
     </main>
+
+    <!-- Thumb-Friendly Quick Create FAB -->
+    <button id="btn-home-fab" class="home-fab" type="button" aria-label="Create New">
+      <span data-icon="plus" data-icon-size="24"></span>
+    </button>
+  </div>
+
+  <!-- ===================================================================
+       QUICK CREATE BOTTOM SHEET
+       =================================================================== -->
+  <div id="home-create-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card create-sheet-card">
+      <div class="create-sheet-hdr">
+        <h3 data-i18n="home.createTitle">Create New</h3>
+        <button id="btn-close-create" class="icon-btn" type="button" aria-label="Close">
+          <span data-icon="x" data-icon-size="18"></span>
+        </button>
+      </div>
+      <div class="create-sheet-grid">
+        <button class="create-sheet-item" data-create-action="word" type="button">
+          <span class="studio-icon-badge studio-word" data-icon="file-text" data-icon-size="22"></span>
+          <strong data-i18n="home.createWord">Word Doc</strong>
+          <span>.DOCX</span>
+        </button>
+        <button class="create-sheet-item" data-create-action="excel" type="button">
+          <span class="studio-icon-badge studio-excel" data-icon="sheet" data-icon-size="22"></span>
+          <strong data-i18n="home.createExcel">Excel Sheet</strong>
+          <span>.XLSX</span>
+        </button>
+        <button class="create-sheet-item" data-create-action="slides" type="button">
+          <span class="studio-icon-badge studio-slides" data-icon="presentation" data-icon-size="22"></span>
+          <strong data-i18n="home.createSlides">Slides Deck</strong>
+          <span>.PPTX</span>
+        </button>
+        <button class="create-sheet-item" data-create-action="scan" type="button">
+          <span class="studio-icon-badge studio-scan" data-icon="camera" data-icon-size="22"></span>
+          <strong data-i18n="home.createScan">Scan &amp; OCR</strong>
+          <span>PDF / Word</span>
+        </button>
+        <button class="create-sheet-item create-sheet-wide" data-create-action="pdf" type="button">
+          <span class="studio-icon-badge studio-pdf" data-icon="file-badge" data-icon-size="22"></span>
+          <div class="create-sheet-wide-text">
+            <strong data-i18n="home.createPdf">Open PDF &amp; Pro Tools</strong>
+            <span>Read, Sign, Merge, Split &amp; OCR</span>
+          </div>
+        </button>
+      </div>
+    </div>
   </div>
 
   <!-- ===================================================================
@@ -180,7 +215,9 @@
           <h3 data-i18n="diag.title">Diagnostics &amp; Error Logger</h3>
           <span id="diag-sys-summary" class="modal-subtitle">Loading device info...</span>
         </div>
-        <button id="btn-close-diag" class="icon-btn" type="button" aria-label="Close">&times;</button>
+        <button id="btn-close-diag" class="icon-btn" type="button" aria-label="Close">
+          <span data-icon="x" data-icon-size="18"></span>
+        </button>
       </div>
 
       <div class="diag-toolbar">
@@ -238,6 +275,7 @@
   <!-- Core Scripts (diagnostics loaded first to catch all boot errors) -->
   <script src="core/diagnostics.js"></script>
   <script src="core/i18n.js"></script>
+  <script src="core/icons.js"></script>
   <script src="core/bridge.js"></script>
   <script src="core/app-core.js"></script>
 </body>
