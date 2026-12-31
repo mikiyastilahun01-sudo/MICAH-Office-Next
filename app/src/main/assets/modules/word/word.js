@@ -1,13 +1,15 @@
 /**
- * MICAH Office Next — Word / DOCX Studio Module
- * Powered by docx-preview (Exact Original .DOCX Layout View), Quill 2.0.2 (rich editing + tables),
- * Mammoth.js (.docx edit import), pure-JS offline .doc/RTF reader, docx.js (.docx export with
- * real OOXML Headers, Footers, Page Numbers & Table Styles), and bundled offline Office fonts.
+ * MICAH Office Next — Word / DOCX Studio Coordinator Module
+ * Integrates modular sub-engines:
+ *  - word-fonts.js      (Touch-safe Font/Size Picker, active typing typography, A+/A-, Case)
+ *  - word-pagination.js (Real visual Page Separation, Page/Section Breaks, Ruler, 30+ pg Lite Mode)
+ *  - word-ooxml.js      (Full OOXML .DOCX Serializer: Multi-Section, Breaks, Footnotes, Borders, Fonts)
+ *  - word-pro-ui.js     (MS Word Styles Gallery, Floating Mini-Toolbar, Outline, Auto TOC, Design)
+ * Preserves docx-preview Exact Layout View, Mammoth.js, offline Legacy .DOC/RTF reader & Drafts.
  */
 (function (global) {
   'use strict';
 
-  // Register Word Studio bilingual strings
   if (global.MicahI18n && typeof global.MicahI18n.extendDictionary === 'function') {
     global.MicahI18n.extendDictionary(
       {
@@ -101,57 +103,28 @@
     );
   }
 
-  const OFFICE_FONT_OPTIONS = [
-    { value: 'ethiopic', label: 'Noto Ethiopic (አማርኛ)', docxName: 'Noto Sans Ethiopic' },
-    { value: 'times-new-roman', label: 'Times New Roman', docxName: 'Times New Roman' },
-    { value: 'calibri', label: 'Calibri', docxName: 'Calibri' },
-    { value: 'arial', label: 'Arial', docxName: 'Arial' },
-    { value: 'cambria', label: 'Cambria', docxName: 'Cambria' },
-    { value: 'georgia', label: 'Georgia', docxName: 'Georgia' },
-    { value: 'courier-new', label: 'Courier New', docxName: 'Courier New' },
-    { value: 'sans-serif', label: 'Sans Serif', docxName: 'Calibri' },
-    { value: 'serif', label: 'Serif', docxName: 'Georgia' },
-    { value: 'monospace', label: 'Monospace', docxName: 'Courier New' }
-  ];
-
   const TABLE_STYLE_PRESETS = {
-    blue: {
-      label: 'Tbl: Blue',
-      headerFill: 'E8F3FF',
-      headerText: '0C2144',
-      stripeFill: 'F8FAFC',
-      borderColor: '94A3B8'
-    },
-    navy: {
-      label: 'Tbl: Navy',
-      headerFill: '0C2144',
-      headerText: 'F5FAFF',
-      stripeFill: 'F1F5F9',
-      borderColor: '475569'
-    },
-    emerald: {
-      label: 'Tbl: Green',
-      headerFill: 'DCFCE7',
-      headerText: '064E3B',
-      stripeFill: 'F0FDF4',
-      borderColor: '86EFAC'
-    },
-    minimal: {
-      label: 'Tbl: Grid',
-      headerFill: 'F3F4F6',
-      headerText: '111827',
-      stripeFill: '',
-      borderColor: '64748B'
-    }
+    blue: { label: 'Tbl: Blue', headerFill: 'E8F3FF', headerText: '0C2144', stripeFill: 'F8FAFC', borderColor: '94A3B8' },
+    navy: { label: 'Tbl: Navy', headerFill: '0C2144', headerText: 'F5FAFF', stripeFill: 'F1F5F9', borderColor: '475569' },
+    emerald: { label: 'Tbl: Green', headerFill: 'DCFCE7', headerText: '064E3B', stripeFill: 'F0FDF4', borderColor: '86EFAC' },
+    minimal: { label: 'Tbl: Grid', headerFill: 'F3F4F6', headerText: '111827', stripeFill: '', borderColor: '64748B' }
   };
 
   let quillRegistered = false;
+  let submodulesLoadPromise = null;
   let docxPreviewEngine = null;
   let docxPreviewLoadPromise = null;
+  const loadedScriptUrls = new Set();
 
   let rootEl = null;
   let quill = null;
   let lastSelection = { index: 0, length: 0 };
+
+  // Modular sub-controllers
+  let fontsCtrl = null;
+  let paginationCtrl = null;
+  let proUICtrl = null;
+  let pageStats = { currentPage: 1, totalPages: 1, lightweightMode: false, pagedVisualEnabled: true };
 
   let currentFileUri = '';
   let currentFileExt = 'docx';
@@ -166,13 +139,17 @@
   let editContentLoaded = true;
   let exactBaseScale = 1.0;
 
-  // Layout, Table Style & Header/Footer State
+  // Layout & Header/Footer State
   let layoutState = {
     size: 'a4',
     orient: 'portrait',
     margin: 'normal',
     spacing: '1.5',
-    tableStyle: 'blue'
+    tableStyle: 'blue',
+    cols: 1,
+    pageBorder: 'none',
+    pageColor: '#FFFFFF',
+    watermark: ''
   };
   let headerFooterState = {
     headerText: '',
@@ -214,6 +191,45 @@
     }
   }
 
+  function loadScriptOnce(relPath) {
+    const url = resolveAssetUrl(relPath);
+    if (loadedScriptUrls.has(url)) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = url;
+      script.async = false;
+      script.onload = () => {
+        loadedScriptUrls.add(url);
+        resolve();
+      };
+      script.onerror = () => reject(new Error(`Failed to load ${relPath}`));
+      document.head.appendChild(script);
+    });
+  }
+
+  async function ensureWordSubmodules() {
+    const mods = global.MicahWordModules;
+    if (mods && mods.fonts && mods.pagination && mods.ooxml && mods.proUI) {
+      return mods;
+    }
+    if (submodulesLoadPromise) return await submodulesLoadPromise;
+
+    submodulesLoadPromise = Promise.all([
+      loadScriptOnce('modules/word/word-fonts.js'),
+      loadScriptOnce('modules/word/word-pagination.js'),
+      loadScriptOnce('modules/word/word-ooxml.js'),
+      loadScriptOnce('modules/word/word-pro-ui.js')
+    ]).then(() => global.MicahWordModules || {});
+
+    try {
+      return await submodulesLoadPromise;
+    } catch (err) {
+      submodulesLoadPromise = null;
+      console.warn('Some Word Studio submodules failed to load:', err);
+      return global.MicahWordModules || {};
+    }
+  }
+
   function resetHeaderFooterState() {
     headerFooterState = {
       headerText: '',
@@ -225,8 +241,21 @@
     };
   }
 
+  function resetLayoutState() {
+    layoutState = {
+      size: 'a4',
+      orient: 'portrait',
+      margin: 'normal',
+      spacing: '1.5',
+      tableStyle: 'blue',
+      cols: 1,
+      pageBorder: 'none',
+      pageColor: '#FFFFFF',
+      watermark: ''
+    };
+  }
   // =========================================================================
-  // Offline Office Fonts, Exact Layout, Header/Footer & Table Style CSS
+  // Bundled Office Fonts, Exact Layout, Header/Footer & Table Style CSS
   // =========================================================================
 
   function injectOfficeFontsAndProCssOnce() {
@@ -252,18 +281,6 @@
       @font-face { font-family: 'Courier New'; src: url('${f('CourierPrime-Regular.woff2')}') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
       @font-face { font-family: 'Courier New'; src: url('${f('CourierPrime-Bold.woff2')}') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
 
-      .ql-font-ethiopic { font-family: 'Noto Sans Ethiopic', sans-serif !important; }
-      .ql-font-times-new-roman { font-family: 'Times New Roman', 'Tinos', 'Noto Sans Ethiopic', serif !important; }
-      .ql-font-calibri { font-family: 'Calibri', 'Carlito', 'Noto Sans Ethiopic', sans-serif !important; }
-      .ql-font-arial { font-family: 'Arial', 'Noto Sans Ethiopic', sans-serif !important; }
-      .ql-font-cambria { font-family: 'Cambria', 'Noto Sans Ethiopic', serif !important; }
-      .ql-font-georgia { font-family: 'Georgia', 'Noto Sans Ethiopic', serif !important; }
-      .ql-font-courier-new { font-family: 'Courier New', 'Noto Sans Ethiopic', monospace !important; }
-      .ql-font-sans-serif { font-family: 'Calibri', 'Arial', 'Noto Sans Ethiopic', sans-serif !important; }
-      .ql-font-serif { font-family: 'Times New Roman', 'Georgia', 'Noto Sans Ethiopic', serif !important; }
-      .ql-font-monospace { font-family: 'Courier New', 'Noto Sans Ethiopic', monospace !important; }
-
-      /* Exact DOCX Layout Banner & Viewport */
       .word-exact-banner {
         display: flex; align-items: center; justify-content: space-between; gap: 8px;
         padding: 7px 12px; background: #0C2144; border-bottom: 1px solid rgba(0, 200, 240, 0.3);
@@ -289,11 +306,10 @@
       .word-exact-host .docx-wrapper > section.docx { box-shadow: 0 6px 22px rgba(0, 0, 0, 0.42) !important; margin-bottom: 0 !important; }
       .word-exact-wrap.dark-paper .word-exact-host .docx-wrapper > section.docx { filter: invert(0.9) hue-rotate(180deg); }
 
-      /* Paper Header & Footer Preview Strips */
       .word-hf-strip {
-        font-size: 11px; color: #64748B; padding: 6px 4px; cursor: pointer;
-        border-bottom: 1px dashed rgba(148, 163, 184, 0.45); margin-bottom: 10px;
-        white-space: pre-wrap; word-break: break-word;
+        font-size: 11px; color: #64748B; padding: 6px 14px; cursor: pointer;
+        border-bottom: 1px dashed rgba(148, 163, 184, 0.45); margin-bottom: 6px;
+        white-space: pre-wrap; word-break: break-word; position: relative; z-index: 2;
       }
       .word-hf-strip.footer {
         border-bottom: none; border-top: 1px dashed rgba(148, 163, 184, 0.45);
@@ -302,7 +318,6 @@
       .word-hf-strip.hidden { display: none !important; }
       .dark-paper .word-hf-strip { color: #91A5BD; border-color: rgba(145, 165, 189, 0.32); }
 
-      /* Table Style Presets inside Quill Editor */
       #word-paper-sheet table { width: 100%; border-collapse: collapse; margin: 10px 0; }
       #word-paper-sheet td, #word-paper-sheet th { padding: 7px 10px; border: 1px solid #94A3B8; }
       #word-paper-sheet.tbl-style-blue tr:first-child td { background: #E8F3FF; color: #0C2144; font-weight: 700; }
@@ -317,7 +332,6 @@
       #word-paper-sheet.tbl-style-minimal tr:first-child td { background: #F3F4F6; color: #111827; font-weight: 700; }
       #word-paper-sheet.dark-paper tr:nth-child(even):not(:first-child) td { background: rgba(255,255,255,0.04); }
 
-      /* Header/Footer Config Modal */
       .word-hf-overlay {
         position: fixed; inset: 0; z-index: 940; background: rgba(4, 12, 28, 0.86);
         display: flex; align-items: center; justify-content: center; padding: 14px;
@@ -355,13 +369,6 @@
     `;
     document.head.appendChild(style);
   }
-  function populateFontDropdown() {
-    const sel = $('word-fmt-font');
-    if (!sel) return;
-    sel.innerHTML = OFFICE_FONT_OPTIONS.map((opt) =>
-      `<option value="${opt.value}">${opt.label}</option>`
-    ).join('');
-  }
 
   function injectWordProContainers() {
     const viewport = $('word-viewport');
@@ -389,7 +396,6 @@
       }
     }
 
-    // Visual Header & Footer Preview Strips on Paper Sheet
     const sheet = $('word-paper-sheet');
     if (sheet) {
       if (!$('word-paper-header')) {
@@ -406,30 +412,28 @@
       }
     }
 
-    // Header/Footer Buttons in Layout & Insert Ribbon Panels
-    const layoutPanel = $('word-panel-layout');
-    if (layoutPanel && !$('word-btn-hf')) {
+    // Inject cleanly into responsive .ribbon-row containers
+    const layoutRow = $('word-panel-layout') ? ($('word-panel-layout').querySelector('.ribbon-row') \vert{}\vert{}$('word-panel-layout')) : null;
+    if (layoutRow && !$('word-btn-hf')) {
       const btn = document.createElement('button');
       btn.id = 'word-btn-hf';
       btn.type = 'button';
-      btn.className = 'rib-btn';
-      btn.style.borderColor = '#00C8F0';
-      btn.style.color = '#00C8F0';
+      btn.className = 'rib-btn rib-btn-accent';
       btn.textContent = `⌸ ${t('word.hfBtn', 'Header/Footer')}`;
-      layoutPanel.appendChild(btn);
+      layoutRow.appendChild(btn);
     }
 
-    const insertPanel = $('word-panel-insert');
-    if (insertPanel) {
+    const insertRow = $('word-panel-insert') ? ($('word-panel-insert').querySelector('.ribbon-row') \vert{}\vert{}$('word-panel-insert')) : null;
+    if (insertRow) {
       if (!$('word-tbl-style')) {
         const sel = document.createElement('select');
         sel.id = 'word-tbl-style';
-        sel.className = 'rib-select';
+        sel.className = 'ribbon-select';
         sel.title = 'Table Style';
         sel.innerHTML = Object.keys(TABLE_STYLE_PRESETS).map((k) =>
           `<option value="${k}">${TABLE_STYLE_PRESETS[k].label}</option>`
         ).join('');
-        insertPanel.appendChild(sel);
+        insertRow.appendChild(sel);
       }
       if (!$('word-ins-hf')) {
         const btn = document.createElement('button');
@@ -437,15 +441,14 @@
         btn.type = 'button';
         btn.className = 'rib-btn';
         btn.textContent = `⌸ ${t('word.hfBtn', 'Header/Footer')}`;
-        insertPanel.appendChild(btn);
+        insertRow.appendChild(btn);
       }
     }
 
-    // Header / Footer & Page Number Modal
     if (rootEl && !$('word-hf-modal')) {
       const modal = document.createElement('div');
       modal.id = 'word-hf-modal';
-      modal.className = 'word-hf-overlay hidden';
+      modal.className = 'word-hf-overlay hidden no-print';
       modal.innerHTML = `
         <div class="word-hf-card">
           <div class="word-hf-hdr">
@@ -507,7 +510,7 @@
 
     const previewPgText = hf.pageNumFmt === 'num_only'
       ? '1'
-      : (hf.pageNumFmt === 'page_x' ? 'Page 1' : 'Page 1 of N');
+      : (hf.pageNumFmt === 'page_x' ? 'Page 1' : `Page 1 of ${Math.max(1, pageStats.totalPages)}`);
 
     const buildLine = (txt, includePg) => {
       const clean = String(txt || '').trim();
@@ -532,21 +535,20 @@
     }
 
     const active = Boolean(hdrLine || ftrLine);
-    if ($('word-btn-hf')) $('word-btn-hf').classList.toggle('active', active);
-    if ($('word-ins-hf')) $('word-ins-hf').classList.toggle('active', active);
+    if ($('word-btn-hf'))$('word-btn-hf').classList.toggle('active', active);
+    if ($('word-ins-hf'))$('word-ins-hf').classList.toggle('active', active);
+    if (paginationCtrl) paginationCtrl.scheduleRecompute(40);
   }
 
   async function openHeaderFooterModal() {
-    if (isExactDocxMode) {
-      await enterEditModeFromExact();
-    }
+    if (isExactDocxMode) await enterEditModeFromExact();
     const hf = headerFooterState;
-    if ($('word-hf-header-inp')) $('word-hf-header-inp').value = hf.headerText || '';
-    if ($('word-hf-footer-inp')) $('word-hf-footer-inp').value = hf.footerText || '';
-    if ($('word-hf-align')) $('word-hf-align').value = hf.align || 'center';
-    if ($('word-hf-pgnum')) $('word-hf-pgnum').checked = Boolean(hf.showPageNum);
-    if ($('word-hf-pgpos')) $('word-hf-pgpos').value = hf.pageNumPos || 'footer';
-    if ($('word-hf-pgfmt')) $('word-hf-pgfmt').value = hf.pageNumFmt || 'page_of';
+    if ($('word-hf-header-inp'))$('word-hf-header-inp').value = hf.headerText || '';
+    if ($('word-hf-footer-inp'))$('word-hf-footer-inp').value = hf.footerText || '';
+    if ($('word-hf-align'))$('word-hf-align').value = hf.align || 'center';
+    if ($('word-hf-pgnum'))$('word-hf-pgnum').checked = Boolean(hf.showPageNum);
+    if ($('word-hf-pgpos'))$('word-hf-pgpos').value = hf.pageNumPos || 'footer';
+    if ($('word-hf-pgfmt'))$('word-hf-pgfmt').value = hf.pageNumFmt || 'page_of';
 
     const m = $('word-hf-modal');
     if (m) m.classList.remove('hidden');
@@ -559,12 +561,12 @@
 
   function applyHeaderFooterFromModal() {
     headerFooterState = {
-      headerText: ($('word-hf-header-inp') ? $('word-hf-header-inp').value : '').trim(),
-      footerText: ($('word-hf-footer-inp') ? $('word-hf-footer-inp').value : '').trim(),
-      align: ($('word-hf-align') ? $('word-hf-align').value : 'center') || 'center',
-      showPageNum: Boolean($('word-hf-pgnum') && $('word-hf-pgnum').checked),
-      pageNumPos: ($('word-hf-pgpos') ? $('word-hf-pgpos').value : 'footer') || 'footer',
-      pageNumFmt: ($('word-hf-pgfmt') ? $('word-hf-pgfmt').value : 'page_of') || 'page_of'
+      headerText: ($('word-hf-header-inp') ?$('word-hf-header-inp').value : '').trim(),
+      footerText: ($('word-hf-footer-inp') ?$('word-hf-footer-inp').value : '').trim(),
+      align: ($('word-hf-align') ?$('word-hf-align').value : 'center') || 'center',
+      showPageNum: Boolean($('word-hf-pgnum') &&$('word-hf-pgnum').checked),
+      pageNumPos: ($('word-hf-pgpos') ?$('word-hf-pgpos').value : 'footer') || 'footer',
+      pageNumFmt: ($('word-hf-pgfmt') ?$('word-hf-pgfmt').value : 'page_of') || 'page_of'
     };
     applyHeaderFooterToPaper();
     scheduleAutosave();
@@ -572,29 +574,14 @@
     global.MicahApp.toast('Header / Footer updated (included in .DOCX & Print)', 'success', 2000);
   }
 
-  function loadScriptOnce(relPath) {
-    return new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = resolveAssetUrl(relPath);
-      script.async = false;
-      script.onload = () => resolve();
-      script.onerror = () => reject(new Error(`Failed to load ${relPath}`));
-      document.head.appendChild(script);
-    });
-  }
-
   async function ensureDocxPreviewEngine() {
     if (docxPreviewEngine && typeof docxPreviewEngine.renderAsync === 'function') {
       return docxPreviewEngine;
     }
-    if (docxPreviewLoadPromise) {
-      return await docxPreviewLoadPromise;
-    }
+    if (docxPreviewLoadPromise) return await docxPreviewLoadPromise;
 
     docxPreviewLoadPromise = (async () => {
-      if (!global.JSZip) {
-        await loadScriptOnce('vendor/jszip/jszip.min.js');
-      }
+      if (!global.JSZip) await loadScriptOnce('vendor/jszip/jszip.min.js');
       const savedWriter = global.docx;
       try {
         await loadScriptOnce('vendor/docx-preview/docx-preview.min.js');
@@ -622,14 +609,19 @@
   function registerQuillExtensionsOnce() {
     if (quillRegistered || !global.Quill) return;
     const Quill = global.Quill;
+    const mods = global.MicahWordModules || {};
 
-    const Font = Quill.import('formats/font');
-    Font.whitelist = OFFICE_FONT_OPTIONS.map((o) => o.value);
-    Quill.register(Font, true);
+    if (mods.fonts && typeof mods.fonts.registerQuillFontFormats === 'function') {
+      mods.fonts.registerQuillFontFormats(Quill);
+    } else {
+      const Font = Quill.import('formats/font');
+      Font.whitelist = ['ethiopic', 'times-new-roman', 'calibri', 'arial', 'cambria', 'georgia', 'courier-new', 'sans-serif', 'serif', 'monospace'];
+      Quill.register(Font, true);
 
-    const Size = Quill.import('attributors/style/size');
-    Size.whitelist = ['11px', '12px', '14px', '16px', '18px', '22px', '28px', '36px'];
-    Quill.register(Size, true);
+      const Size = Quill.import('attributors/style/size');
+      Size.whitelist = ['10px', '11px', '12px', '14px', '16px', '18px', '20px', '22px', '24px', '28px', '36px', '48px'];
+      Quill.register(Size, true);
+    }
 
     const BlockEmbed = Quill.import('blots/block/embed');
     class DividerBlot extends BlockEmbed {
@@ -638,6 +630,13 @@
     DividerBlot.blotName = 'divider';
     DividerBlot.tagName = 'hr';
     Quill.register(DividerBlot, true);
+
+    if (mods.pagination && typeof mods.pagination.registerQuillBreakBlots === 'function') {
+      mods.pagination.registerQuillBreakBlots(Quill);
+    }
+    if (mods.proUI && typeof mods.proUI.registerQuillProBlots === 'function') {
+      mods.proUI.registerQuillProBlots(Quill);
+    }
 
     quillRegistered = true;
   }
@@ -682,7 +681,8 @@
       } else {
         const sz = layoutState.size.toUpperCase();
         const ori = layoutState.orient === 'landscape' ? 'Landscape' : 'Portrait';
-        pageEl.textContent = `${sz} • ${ori} • ${Math.round(viewZoom * 100)}%`;
+        const lite = pageStats.lightweightMode ? ' • Lite' : '';
+        pageEl.textContent = `Page ${pageStats.currentPage}/${pageStats.totalPages} • ${sz} ${ori} • ${Math.round(viewZoom * 100)}%${lite}`;
       }
     }
   }
@@ -725,17 +725,11 @@
     editContentLoaded = true;
     exactBaseScale = 1.0;
 
-    const exactWrap = $('word-exact-wrap');
-    const exactHost = $('word-exact-host');
-    const exactStyles = $('word-exact-styles');
-    const banner = $('word-exact-banner');
-    const paperZoom = $('word-paper-zoom');
-
-    if (exactHost) exactHost.innerHTML = '';
-    if (exactStyles) exactStyles.innerHTML = '';
-    if (exactWrap) exactWrap.classList.add('hidden');
-    if (banner) banner.classList.add('hidden');
-    if (paperZoom) paperZoom.classList.remove('hidden');
+    if ($('word-exact-host')) $('word-exact-host').innerHTML = '';
+    if ($('word-exact-styles')) $('word-exact-styles').innerHTML = '';
+    if ($('word-exact-wrap')) $('word-exact-wrap').classList.add('hidden');
+    if ($('word-exact-banner')) $('word-exact-banner').classList.add('hidden');
+    if ($('word-paper-zoom')) $('word-paper-zoom').classList.remove('hidden');
   }
 
   function updateExactBannerUI() {
@@ -744,10 +738,7 @@
     const btn = $('word-exact-toggle-btn');
     if (!banner || !label || !btn) return;
 
-    if (!rawDocxBytes) {
-      banner.classList.add('hidden');
-      return;
-    }
+    if (!rawDocxBytes) { banner.classList.add('hidden'); return; }
 
     banner.classList.remove('hidden');
     if (isExactDocxMode) {
@@ -778,8 +769,7 @@
       exactBaseScale = 1.0;
     }
 
-    const effective = Math.max(0.3, Math.min(2.4, exactBaseScale * viewZoom));
-    host.style.zoom = String(effective);
+    host.style.zoom = String(Math.max(0.3, Math.min(2.4, exactBaseScale * viewZoom)));
   }
 
   async function renderExactDocxLayout(bytes) {
@@ -860,12 +850,12 @@
     try {
       await loadDocxIntoQuillForEdit();
       isExactDocxMode = false;
-      const exactWrap = $('word-exact-wrap');
-      const paperZoom = $('word-paper-zoom');
-      if (exactWrap) exactWrap.classList.add('hidden');
-      if (paperZoom) paperZoom.classList.remove('hidden');
+      if ($('word-exact-wrap')) $('word-exact-wrap').classList.add('hidden');
+      if ($('word-paper-zoom')) $('word-paper-zoom').classList.remove('hidden');
       applyViewZoom(1.0);
       updateExactBannerUI();
+      if (paginationCtrl) paginationCtrl.scheduleRecompute(80);
+      if (proUICtrl) proUICtrl.refreshFootnotesPreview();
       updateStatusBar();
       global.MicahApp.toast('Switched to Edit Mode', 'info', 1600);
     } catch (err) {
@@ -877,10 +867,8 @@
   function showExactDocxMode() {
     if (!rawDocxBytes || isExactDocxMode) return;
     isExactDocxMode = true;
-    const exactWrap = $('word-exact-wrap');
-    const paperZoom = $('word-paper-zoom');
-    if (paperZoom) paperZoom.classList.add('hidden');
-    if (exactWrap) exactWrap.classList.remove('hidden');
+    if ($('word-paper-zoom')) $('word-paper-zoom').classList.add('hidden');
+    if ($('word-exact-wrap')) $('word-exact-wrap').classList.remove('hidden');
     viewZoom = 1.0;
     if ($('word-view-zoom-label')) $('word-view-zoom-label').textContent = '100%';
     computeAndApplyExactZoom();
@@ -889,12 +877,13 @@
   }
 
   // =========================================================================
-  // Built-In Pro Document Templates
+  // Built-In Pro Document Templates & Formatting Helpers
   // =========================================================================
 
   function applyTemplate(templateId) {
     if (!quill) return;
     clearExactDocxState();
+    resetLayoutState();
     resetHeaderFooterState();
     const titleEl = $('word-doc-title');
 
@@ -960,7 +949,6 @@
       `);
     } else {
       if (titleEl) titleEl.value = 'Untitled.docx';
-      layoutState.tableStyle = 'blue';
       quill.setContents([{ insert: '\n' }]);
     }
 
@@ -968,11 +956,10 @@
     applyHeaderFooterToPaper();
     quill.history.clear();
     isDirty = false;
+    if (paginationCtrl) paginationCtrl.scheduleRecompute(60);
+    if (proUICtrl) proUICtrl.refreshFootnotesPreview();
     updateStatusBar();
   }
-  // =========================================================================
-  // Ribbon UI Sync, Rich Formatting, Insert & Find/Replace
-  // =========================================================================
 
   function getSafeSelection() {
     if (!quill) return { index: 0, length: 0 };
@@ -982,9 +969,10 @@
       return sel;
     }
     const maxIdx = Math.max(0, quill.getLength() - 1);
+    const idx = Math.min(lastSelection.index || 0, maxIdx);
     return {
-      index: Math.min(lastSelection.index || 0, maxIdx),
-      length: Math.min(lastSelection.length || 0, maxIdx - Math.min(lastSelection.index || 0, maxIdx))
+      index: idx,
+      length: Math.min(lastSelection.length || 0, maxIdx - idx)
     };
   }
 
@@ -1001,14 +989,27 @@
     syncToolbarState();
   }
 
+  function applyInlineFormatSafe(key, value) {
+    restoreFocusAndApply((sel) => {
+      if (sel.length > 0) {
+        quill.formatText(sel.index, sel.length, key, value, 'user');
+        quill.setSelection(sel.index, sel.length, 'silent');
+      } else {
+        quill.format(key, value, 'user');
+      }
+    });
+  }
+
   function syncToolbarState() {
     if (!quill || !rootEl || isExactDocxMode) return;
     const sel = getSafeSelection();
     const fmt = quill.getFormat(sel.index, sel.length);
 
     if ($('word-fmt-header')) $('word-fmt-header').value = fmt.header ? String(fmt.header) : '';
-    if ($('word-fmt-font')) $('word-fmt-font').value = fmt.font || 'ethiopic';
-    if ($('word-fmt-size')) $('word-fmt-size').value = fmt.size || '14px';
+    if (!fontsCtrl) {
+      if ($('word-fmt-font')) $('word-fmt-font').value = fmt.font || 'ethiopic';
+      if ($('word-fmt-size')) $('word-fmt-size').value = fmt.size || '14px';
+    }
 
     rootEl.querySelectorAll('.rib-btn[data-fmt]').forEach((btn) => {
       btn.classList.toggle('active', Boolean(fmt[btn.getAttribute('data-fmt')]));
@@ -1060,14 +1061,18 @@
     if ($('word-lay-spacing')) $('word-lay-spacing').value = layoutState.spacing;
     if ($('word-tbl-style')) $('word-tbl-style').value = tblKey;
 
+    if (proUICtrl) proUICtrl.applyDesignToPaper();
+    if (paginationCtrl) {
+      paginationCtrl.updateRuler();
+      paginationCtrl.scheduleRecompute(40);
+    }
     updateStatusBar();
     refreshSearchHighlightsOverlay();
   }
 
   function applyViewZoom(nextZoom) {
     viewZoom = Math.max(0.5, Math.min(2.2, Math.round(nextZoom * 100) / 100));
-    const lbl = $('word-view-zoom-label');
-    if (lbl) lbl.textContent = `${Math.round(viewZoom * 100)}%`;
+    if ($('word-view-zoom-label')) $('word-view-zoom-label').textContent = `${Math.round(viewZoom * 100)}%`;
 
     if (isExactDocxMode) {
       computeAndApplyExactZoom();
@@ -1081,10 +1086,7 @@
   }
 
   function toggleViewMode() {
-    if (isExactDocxMode) {
-      enterEditModeFromExact();
-      return;
-    }
+    if (isExactDocxMode) { enterEditModeFromExact(); return; }
     isPageView = !isPageView;
     const viewport = $('word-viewport');
     const btn = $('word-view-mode');
@@ -1104,17 +1106,19 @@
     } else {
       applyViewZoom(1.0);
     }
+    if (paginationCtrl) paginationCtrl.scheduleRecompute(60);
   }
 
   function toggleDarkPaper() {
     isDarkPaper = !isDarkPaper;
-    const sheet = $('word-paper-sheet');
-    const exactWrap = $('word-exact-wrap');
-    const btn = $('word-view-dark-paper');
-    if (sheet) sheet.classList.toggle('dark-paper', isDarkPaper);
-    if (exactWrap) exactWrap.classList.toggle('dark-paper', isDarkPaper);
-    if (btn) btn.classList.toggle('active', isDarkPaper);
+    if ($('word-paper-sheet')) $('word-paper-sheet').classList.toggle('dark-paper', isDarkPaper);
+    if ($('word-exact-wrap')) $('word-exact-wrap').classList.toggle('dark-paper', isDarkPaper);
+    if ($('word-view-dark-paper')) $('word-view-dark-paper').classList.toggle('active', isDarkPaper);
+    if (proUICtrl) proUICtrl.applyDesignToPaper();
   }
+  // =========================================================================
+  // Insert Actions & Non-Destructive Find / Replace
+  // =========================================================================
 
   async function insertGalleryImage() {
     if (isExactDocxMode) await enterEditModeFromExact();
@@ -1126,6 +1130,7 @@
         quill.insertText(sel.index + 1, '\n', 'user');
         quill.setSelection(sel.index + 2, 0, 'silent');
       });
+      if (paginationCtrl) paginationCtrl.scheduleRecompute(120);
       global.MicahApp.toast('Image inserted', 'success', 1600);
     } catch (err) {
       console.error('Insert image failed:', err);
@@ -1148,12 +1153,10 @@
 
     restoreFocusAndApply(() => {
       const tableMod = quill.getModule('table');
-      if (tableMod && typeof tableMod.insertTable === 'function') {
-        tableMod.insertTable(rows, cols);
-      } else {
-        global.MicahApp.toast('Table module unavailable', 'error');
-      }
+      if (tableMod && typeof tableMod.insertTable === 'function') tableMod.insertTable(rows, cols);
+      else global.MicahApp.toast('Table module unavailable', 'error');
     });
+    if (paginationCtrl) paginationCtrl.scheduleRecompute(80);
   }
 
   function runTableAction(actionName) {
@@ -1170,6 +1173,7 @@
         global.MicahApp.toast('Place cursor inside a table cell first.', 'info');
       }
     });
+    if (paginationCtrl) paginationCtrl.scheduleRecompute(80);
   }
 
   async function insertOrEditLink() {
@@ -1191,7 +1195,7 @@
         quill.insertText(s.index, trimmed, { link: trimmed }, 'user');
         quill.setSelection(s.index + trimmed.length, 0, 'silent');
       } else {
-        quill.format('link', trimmed, 'user');
+        quill.formatText(s.index, s.length, 'link', trimmed, 'user');
       }
     });
   }
@@ -1243,7 +1247,6 @@
 
     findMatches = [];
     activeMatchIdx = -1;
-
     if (!query) { clearFindHighlights(); return; }
 
     const hay = quill.getText().toLowerCase();
@@ -1390,378 +1393,27 @@
     runFindSearch(false);
     global.MicahApp.toast(`Replaced ${total} match(es)`, 'success');
   }
+
   // =========================================================================
-  // Real .DOCX Export Builder (docx.js: Fonts, Tables, Headers/Footers & Page #)
+  // OOXML .DOCX Export Delegation & Offline Legacy .DOC / RTF Reader
   // =========================================================================
-
-  function cssColorToHex(colorStr) {
-    if (!colorStr) return undefined;
-    const s = String(colorStr).trim();
-    if (s.startsWith('#')) {
-      const hex = s.slice(1);
-      if (hex.length === 3) return hex.split('').map((c) => c + c).join('').toUpperCase();
-      if (hex.length === 6) return hex.toUpperCase();
-      return undefined;
-    }
-    const rgb = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-    if (rgb) {
-      const toHex = (n) => Math.max(0, Math.min(255, parseInt(n, 10))).toString(16).padStart(2, '0');
-      return (toHex(rgb[1]) + toHex(rgb[2]) + toHex(rgb[3])).toUpperCase();
-    }
-    return undefined;
-  }
-
-  function mapFontName(el, text) {
-    const hasEthiopic = /[\u1200-\u137F\u1380-\u139F\u2D80-\u2DDF]/.test(text || '');
-    if (hasEthiopic) return 'Noto Sans Ethiopic';
-    if (el && el.closest) {
-      for (const opt of OFFICE_FONT_OPTIONS) {
-        if (el.closest(`.ql-font-${opt.value}`)) return opt.docxName;
-      }
-    }
-    return 'Calibri';
-  }
-
-  function extractInlineRuns(node, inherited, docx, outRuns) {
-    if (!node) return;
-
-    if (node.nodeType === Node.TEXT_NODE) {
-      const txt = node.nodeValue;
-      if (!txt) return;
-      const runOpts = {
-        text: txt,
-        bold: Boolean(inherited.bold),
-        italics: Boolean(inherited.italics),
-        strike: Boolean(inherited.strike),
-        superScript: Boolean(inherited.superScript),
-        subScript: Boolean(inherited.subScript),
-        font: mapFontName(node.parentElement, txt)
-      };
-      if (inherited.underline) runOpts.underline = { type: docx.UnderlineType.SINGLE };
-      if (inherited.color) runOpts.color = inherited.color;
-      if (inherited.sizeHalfPt) runOpts.size = inherited.sizeHalfPt;
-      if (inherited.bgHex) runOpts.shading = { type: docx.ShadingType.CLEAR, fill: inherited.bgHex };
-
-      const run = new docx.TextRun(runOpts);
-      if (inherited.link && docx.ExternalHyperlink) {
-        outRuns.push(new docx.ExternalHyperlink({ children: [run], link: inherited.link }));
-      } else {
-        outRuns.push(run);
-      }
-      return;
-    }
-
-    if (node.nodeType !== Node.ELEMENT_NODE) return;
-    const tag = node.tagName.toUpperCase();
-
-    if (tag === 'BR') { outRuns.push(new docx.TextRun({ break: 1 })); return; }
-
-    if (tag === 'IMG') {
-      const src = node.getAttribute('src') || '';
-      if (src.startsWith('data:image')) {
-        try {
-          const bytes = global.MicahBridge.utils.base64ToUint8Array(src);
-          const natW = node.naturalWidth || node.width || 480;
-          const natH = node.naturalHeight || node.height || 320;
-          const scale = natW > 500 ? 500 / natW : 1;
-          outRuns.push(new docx.ImageRun({
-            data: bytes,
-            transformation: {
-              width: Math.max(40, Math.round(natW * scale)),
-              height: Math.max(40, Math.round(natH * scale))
-            }
-          }));
-        } catch (err) {
-          console.warn('Skipped image in DOCX export:', err);
-        }
-      }
-      return;
-    }
-
-    const next = { ...inherited };
-    if (tag === 'STRONG' || tag === 'B') next.bold = true;
-    if (tag === 'EM' || tag === 'I') next.italics = true;
-    if (tag === 'U') next.underline = true;
-    if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL') next.strike = true;
-    if (tag === 'SUP') next.superScript = true;
-    if (tag === 'SUB') next.subScript = true;
-    if (tag === 'A' && node.getAttribute('href')) {
-      next.link = node.getAttribute('href');
-      next.color = next.color || '168BFF';
-      next.underline = true;
-    }
-
-    const st = node.style;
-    if (st) {
-      if (st.color) { const hex = cssColorToHex(st.color); if (hex) next.color = hex; }
-      if (st.backgroundColor) {
-        const bgHex = cssColorToHex(st.backgroundColor);
-        if (bgHex && bgHex !== 'FFFFFF') next.bgHex = bgHex;
-      }
-      if (st.fontSize) {
-        const px = parseFloat(st.fontSize);
-        if (px > 0) next.sizeHalfPt = Math.round(px * 1.5);
-      }
-    }
-
-    for (const child of node.childNodes) {
-      extractInlineRuns(child, next, docx, outRuns);
-    }
-  }
-
-  function resolveAlignment(el, docx) {
-    if (!el || !el.classList) return docx.AlignmentType.LEFT;
-    if (el.classList.contains('ql-align-center')) return docx.AlignmentType.CENTER;
-    if (el.classList.contains('ql-align-right')) return docx.AlignmentType.RIGHT;
-    if (el.classList.contains('ql-align-justify')) return docx.AlignmentType.JUSTIFIED;
-    return docx.AlignmentType.LEFT;
-  }
-
-  function resolveIndentLevel(el) {
-    if (!el || !el.classList) return 0;
-    for (const cls of el.classList) {
-      const m = cls.match(/^ql-indent-(\d+)$/);
-      if (m) return parseInt(m[1], 10);
-    }
-    return 0;
-  }
-
-  function buildParagraphFromElement(el, docx, extraOpts = {}) {
-    const runs = [];
-    extractInlineRuns(el, {}, docx, runs);
-    if (runs.length === 0) runs.push(new docx.TextRun(''));
-
-    const lineMult = parseFloat(layoutState.spacing) || 1.5;
-    const indentLvl = resolveIndentLevel(el);
-    const pOpts = {
-      children: runs,
-      alignment: resolveAlignment(el, docx),
-      spacing: { after: 120, line: Math.round(lineMult * 240) },
-      ...extraOpts
-    };
-    if (indentLvl > 0 && !pOpts.bullet && !pOpts.numbering) {
-      pOpts.indent = { left: indentLvl * 720 };
-    }
-    return new docx.Paragraph(pOpts);
-  }
-
-  function buildTableFromElement(tableEl, docx) {
-    const trNodes = Array.from(tableEl.querySelectorAll('tr'));
-    if (trNodes.length === 0) return null;
-
-    const preset = TABLE_STYLE_PRESETS[layoutState.tableStyle] || TABLE_STYLE_PRESETS.blue;
-    const borderSpec = { style: docx.BorderStyle.SINGLE, size: 4, color: preset.borderColor };
-    const cellBorders = { top: borderSpec, bottom: borderSpec, left: borderSpec, right: borderSpec };
-
-    const rows = trNodes.map((tr, rIdx) => {
-      const cellNodes = Array.from(tr.querySelectorAll('td, th'));
-      const colCount = Math.max(1, cellNodes.length);
-      const cellPct = Math.floor(100 / colCount);
-
-      const cells = cellNodes.map((cellEl) => {
-        const inherited = rIdx === 0 ? { bold: true, color: preset.headerText } : {};
-        const runs = [];
-        extractInlineRuns(cellEl, inherited, docx, runs);
-        if (runs.length === 0) runs.push(new docx.TextRun(''));
-
-        const cellOpts = {
-          width: { size: cellPct, type: docx.WidthType.PERCENTAGE },
-          borders: cellBorders,
-          margins: { top: 80, bottom: 80, left: 110, right: 110 },
-          children: [new docx.Paragraph({ children: runs })]
-        };
-        if (rIdx === 0 && preset.headerFill) {
-          cellOpts.shading = { type: docx.ShadingType.CLEAR, fill: preset.headerFill };
-        } else if (rIdx > 0 && rIdx % 2 === 1 && preset.stripeFill) {
-          cellOpts.shading = { type: docx.ShadingType.CLEAR, fill: preset.stripeFill };
-        }
-        return new docx.TableCell(cellOpts);
-      });
-
-      return new docx.TableRow({ children: cells });
-    });
-
-    return new docx.Table({
-      width: { size: 100, type: docx.WidthType.PERCENTAGE },
-      rows
-    });
-  }
-
-  function buildDocxHeaderOrFooter(docx, isHeader) {
-    const hf = headerFooterState;
-    const text = String(isHeader ? hf.headerText : hf.footerText).trim();
-    const includePg = Boolean(hf.showPageNum)
-      && ((isHeader && hf.pageNumPos === 'header') || (!isHeader && hf.pageNumPos !== 'header'));
-
-    if (!text && !includePg) return null;
-
-    const runs = [];
-    const baseStyle = {
-      font: /[\u1200-\u137F\u1380-\u139F\u2D80-\u2DDF]/.test(text) ? 'Noto Sans Ethiopic' : 'Calibri',
-      size: 18,
-      color: '64748B'
-    };
-
-    if (text) {
-      runs.push(new docx.TextRun({ ...baseStyle, text: includePg ? `${text}   |   ` : text }));
-    }
-
-    if (includePg && docx.PageNumber) {
-      const pgChildren = [];
-      if (hf.pageNumFmt === 'num_only') {
-        pgChildren.push(docx.PageNumber.CURRENT);
-      } else if (hf.pageNumFmt === 'page_x') {
-        pgChildren.push('Page ', docx.PageNumber.CURRENT);
-      } else {
-        pgChildren.push('Page ', docx.PageNumber.CURRENT, ' of ', docx.PageNumber.TOTAL_PAGES);
-      }
-      runs.push(new docx.TextRun({ ...baseStyle, children: pgChildren }));
-    }
-
-    const alignMap = {
-      left: docx.AlignmentType.LEFT,
-      center: docx.AlignmentType.CENTER,
-      right: docx.AlignmentType.RIGHT
-    };
-
-    const para = new docx.Paragraph({
-      alignment: alignMap[hf.align] || docx.AlignmentType.CENTER,
-      children: runs
-    });
-
-    if (isHeader && docx.Header) return new docx.Header({ children: [para] });
-    if (!isHeader && docx.Footer) return new docx.Footer({ children: [para] });
-    return null;
-  }
 
   async function buildRealDocxBytes() {
     if (rawDocxBytes && isExactDocxMode && !isDirty) {
       return rawDocxBytes;
     }
-
-    const docx = global.docx;
-    if (!docx || !docx.Document || !docx.Packer) {
-      throw new Error('docx.js engine is not loaded');
+    const ooxmlMod = global.MicahWordModules && global.MicahWordModules.ooxml;
+    if (!ooxmlMod || typeof ooxmlMod.buildDocxBytes !== 'function') {
+      throw new Error('OOXML serializer module is unavailable');
     }
-
-    const editorRoot = quill.root;
-    const children = [];
-
-    for (const node of editorRoot.childNodes) {
-      if (node.nodeType === Node.TEXT_NODE) {
-        if (node.nodeValue && node.nodeValue.trim()) {
-          children.push(new docx.Paragraph({ children: [new docx.TextRun(node.nodeValue)] }));
-        }
-        continue;
-      }
-      if (node.nodeType !== Node.ELEMENT_NODE) continue;
-
-      const tag = node.tagName.toUpperCase();
-      if (tag === 'H1') {
-        children.push(buildParagraphFromElement(node, docx, { heading: docx.HeadingLevel.HEADING_1 }));
-      } else if (tag === 'H2') {
-        children.push(buildParagraphFromElement(node, docx, { heading: docx.HeadingLevel.HEADING_2 }));
-      } else if (tag === 'H3') {
-        children.push(buildParagraphFromElement(node, docx, { heading: docx.HeadingLevel.HEADING_3 }));
-      } else if (tag === 'HR') {
-        children.push(new docx.Paragraph({
-          border: { bottom: { color: 'CBD5E1', space: 1, style: docx.BorderStyle.SINGLE, size: 6 } },
-          children: [new docx.TextRun('')]
-        }));
-      } else if (tag === 'BLOCKQUOTE') {
-        children.push(buildParagraphFromElement(node, docx, {
-          indent: { left: 720 },
-          border: { left: { color: '168BFF', space: 8, style: docx.BorderStyle.SINGLE, size: 18 } }
-        }));
-      } else if (tag === 'TABLE') {
-        const tbl = buildTableFromElement(node, docx);
-        if (tbl) children.push(tbl);
-      } else if (tag === 'UL' || tag === 'OL') {
-        const items = Array.from(node.querySelectorAll(':scope > li'));
-        items.forEach((li) => {
-          const dataList = li.getAttribute('data-list') || (tag === 'OL' ? 'ordered' : 'bullet');
-          const lvl = Math.min(4, resolveIndentLevel(li));
-          if (dataList === 'ordered') {
-            children.push(buildParagraphFromElement(li, docx, {
-              numbering: { reference: 'micah-ordered', level: lvl }
-            }));
-          } else if (dataList === 'checked' || dataList === 'unchecked') {
-            const prefix = dataList === 'checked' ? '☑ ' : '☐ ';
-            const runs = [new docx.TextRun({ text: prefix, font: 'Noto Sans Ethiopic' })];
-            extractInlineRuns(li, {}, docx, runs);
-            children.push(new docx.Paragraph({
-              children: runs,
-              indent: { left: (lvl + 1) * 360 },
-              spacing: { after: 80 }
-            }));
-          } else {
-            children.push(buildParagraphFromElement(li, docx, { bullet: { level: lvl } }));
-          }
-        });
-      } else {
-        children.push(buildParagraphFromElement(node, docx));
-      }
-    }
-
-    if (children.length === 0) {
-      children.push(new docx.Paragraph({ children: [new docx.TextRun('')] }));
-    }
-
-    const sizeDims = {
-      a4: { w: 11906, h: 16838 },
-      letter: { w: 12240, h: 15840 },
-      legal: { w: 12240, h: 20160 }
-    };
-    const dim = sizeDims[layoutState.size] || sizeDims.a4;
-    const isLand = layoutState.orient === 'landscape';
-    const marginTwips = layoutState.margin === 'narrow' ? 720 : (layoutState.margin === 'wide' ? 2160 : 1440);
-
-    const sectionObj = {
-      properties: {
-        page: {
-          size: {
-            width: isLand ? dim.h : dim.w,
-            height: isLand ? dim.w : dim.h,
-            orientation: isLand ? docx.PageOrientation.LANDSCAPE : docx.PageOrientation.PORTRAIT
-          },
-          margin: { top: marginTwips, right: marginTwips, bottom: marginTwips, left: marginTwips }
-        }
-      },
-      children
-    };
-
-    const hdrObj = buildDocxHeaderOrFooter(docx, true);
-    const ftrObj = buildDocxHeaderOrFooter(docx, false);
-    if (hdrObj) sectionObj.headers = { default: hdrObj };
-    if (ftrObj) sectionObj.footers = { default: ftrObj };
-
-    const doc = new docx.Document({
-      numbering: {
-        config: [
-          {
-            reference: 'micah-ordered',
-            levels: [0, 1, 2, 3, 4].map((lvl) => ({
-              level: lvl,
-              format: docx.LevelFormat.DECIMAL,
-              text: `%${lvl + 1}.`,
-              alignment: docx.AlignmentType.START,
-              style: { paragraph: { indent: { left: (lvl + 1) * 720, hanging: 360 } } }
-            }))
-          }
-        ]
-      },
-      sections: [sectionObj]
+    return await ooxmlMod.buildDocxBytes({
+      editorRoot: quill.root,
+      layoutState,
+      headerFooterState,
+      tablePresets: TABLE_STYLE_PRESETS,
+      docx: global.docx
     });
-
-    if (typeof docx.Packer.toUint8Array === 'function') {
-      return await docx.Packer.toUint8Array(doc);
-    }
-    const blob = await docx.Packer.toBlob(doc);
-    return new Uint8Array(await blob.arrayBuffer());
   }
-  // =========================================================================
-  // Offline Legacy .DOC Reader (OLE2 Word 97-2003 + UTF-16LE Ethiopic + RTF/HTML)
-  // =========================================================================
 
   const CP1252_MAP = {
     0x80: 0x20AC, 0x82: 0x201A, 0x83: 0x0192, 0x84: 0x201E, 0x85: 0x2026,
@@ -1775,19 +1427,14 @@
   function decodeCp1252(bytes, start, end) {
     let out = '';
     const lim = Math.min(bytes.length, end);
-    for (let i = Math.max(0, start); i < lim; i++) {
-      const b = bytes[i];
-      out += String.fromCharCode(CP1252_MAP[b] || b);
-    }
+    for (let i = Math.max(0, start); i < lim; i++) out += String.fromCharCode(CP1252_MAP[bytes[i]] || bytes[i]);
     return out;
   }
 
   function decodeUtf16Le(bytes, start, end) {
     let out = '';
     const lim = Math.min(bytes.length - 1, end - 1);
-    for (let i = Math.max(0, start); i < lim; i += 2) {
-      out += String.fromCharCode(bytes[i] | (bytes[i + 1] << 8));
-    }
+    for (let i = Math.max(0, start); i < lim; i += 2) out += String.fromCharCode(bytes[i] | (bytes[i + 1] << 8));
     return out;
   }
 
@@ -1811,25 +1458,17 @@
       if (code === 0x13) { fieldStack.push(false); continue; }
       if (code === 0x14) { if (fieldStack.length > 0) fieldStack[fieldStack.length - 1] = true; continue; }
       if (code === 0x15) { if (fieldStack.length > 0) fieldStack.pop(); continue; }
-      let visible = true;
-      for (let s = 0; s < fieldStack.length; s++) {
-        if (!fieldStack[s]) { visible = false; break; }
-      }
-      if (!visible) continue;
+      if (fieldStack.some((v) => !v)) continue;
 
       if (code === 0x07) {
         if (i + 1 < rawStr.length && rawStr.charCodeAt(i + 1) === 0x07) { out += '\n'; i++; }
-        else { out += '\t'; }
+        else out += '\t';
       } else if (code === 0x0D) {
         if (i + 1 < rawStr.length && rawStr.charCodeAt(i + 1) === 0x0A) i++;
         out += '\n';
-      } else if (code === 0x0B) {
-        out += '\n';
-      } else if (code === 0x0C) {
-        out += '\n\n';
-      } else if (code === 0x0A || code === 0x09 || code >= 0x20) {
-        out += rawStr[i];
-      }
+      } else if (code === 0x0B) out += '\n';
+      else if (code === 0x0C) out += '\n\n';
+      else if (code === 0x0A || code === 0x09 || code >= 0x20) out += rawStr[i];
     }
     return out.replace(/\n{4,}/g, '\n\n\n').trim();
   }
@@ -1839,34 +1478,21 @@
     let cur = '';
     for (let i = 0; i + 1 < bytes.length; i += 2) {
       const ch = bytes[i] | (bytes[i + 1] << 8);
-      const ok = (ch >= 0x20 && ch <= 0x7E)
-        || (ch >= 0x1200 && ch <= 0x137F)
-        || (ch >= 0x1380 && ch <= 0x139F)
-        || ch === 0x09 || ch === 0x0A || ch === 0x0D;
-      if (ok) {
-        cur += (ch === 0x0D ? '\n' : String.fromCharCode(ch));
-      } else {
-        if (cur.trim().length >= 5) chunks.push(cur.trim());
-        cur = '';
-      }
+      const ok = (ch >= 0x20 && ch <= 0x7E) || (ch >= 0x1200 && ch <= 0x139F) || ch === 0x09 || ch === 0x0A || ch === 0x0D;
+      if (ok) cur += (ch === 0x0D ? '\n' : String.fromCharCode(ch));
+      else { if (cur.trim().length >= 5) chunks.push(cur.trim()); cur = ''; }
     }
     if (cur.trim().length >= 5) chunks.push(cur.trim());
-
     if (chunks.join('').length < 24) {
-      const asciiChunks = [];
-      let ac = '';
+      const ac = [];
+      let s = '';
       for (let i = 0; i < bytes.length; i++) {
         const b = bytes[i];
-        const ok = (b >= 0x20 && b <= 0x7E) || b === 0x09 || b === 0x0A || b === 0x0D;
-        if (ok) {
-          ac += (b === 0x0D ? '\n' : String.fromCharCode(b));
-        } else {
-          if (ac.trim().length >= 8) asciiChunks.push(ac.trim());
-          ac = '';
-        }
+        if ((b >= 0x20 && b <= 0x7E) || b === 0x09 || b === 0x0A || b === 0x0D) s += (b === 0x0D ? '\n' : String.fromCharCode(b));
+        else { if (s.trim().length >= 8) ac.push(s.trim()); s = ''; }
       }
-      if (ac.trim().length >= 8) asciiChunks.push(ac.trim());
-      if (asciiChunks.join('').length > chunks.join('').length) return asciiChunks.join('\n\n');
+      if (s.trim().length >= 8) ac.push(s.trim());
+      if (ac.join('').length > chunks.join('').length) return ac.join('\n\n');
     }
     return chunks.join('\n');
   }
@@ -1874,11 +1500,7 @@
   function decodeRtfLite(bytes) {
     const src = decodeCp1252(bytes, 0, bytes.length);
     const skipWords = new Set(['fonttbl', 'colortbl', 'stylesheet', 'info', 'pict', 'object', 'themedata', 'colorschememapping', 'datastore']);
-    let out = '';
-    let i = 0;
-    let depth = 0;
-    let skipDepth = 0;
-    let ucSkip = 1;
+    let out = '', i = 0, depth = 0, skipDepth = 0, ucSkip = 1;
 
     while (i < src.length) {
       const ch = src[i];
@@ -1891,53 +1513,33 @@
             if (m && skipWords.has(m[1])) skipDepth = depth;
           }
         }
-        i++;
-        continue;
+        i++; continue;
       }
-      if (ch === '}') {
-        if (skipDepth && depth === skipDepth) skipDepth = 0;
-        depth = Math.max(0, depth - 1);
-        i++;
-        continue;
-      }
+      if (ch === '}') { if (skipDepth && depth === skipDepth) skipDepth = 0; depth = Math.max(0, depth - 1); i++; continue; }
       if (skipDepth) { i++; continue; }
       if (ch === '\\') {
-        i++;
-        if (i >= src.length) break;
+        i++; if (i >= src.length) break;
         const next = src[i];
-        if (next === '\\' || next === '{' || next === '}') {
-          out += next;
-          i++;
-        } else if (next === "'") {
+        if (next === '\\' || next === '{' || next === '}') { out += next; i++; }
+        else if (next === "'") {
           const hex = src.slice(i + 1, i + 3);
-          if (/^[0-9a-fA-F]{2}$/.test(hex)) {
-            const b = parseInt(hex, 16);
-            out += String.fromCharCode(CP1252_MAP[b] || b);
-            i += 3;
-          } else {
-            i++;
-          }
-        } else if (next === '~') {
-          out += ' ';
-          i++;
-        } else {
+          if (/^[0-9a-fA-F]{2}$/.test(hex)) { const b = parseInt(hex, 16); out += String.fromCharCode(CP1252_MAP[b] || b); i += 3; }
+          else i++;
+        } else if (next === '~') { out += ' '; i++; }
+        else {
           const wm = src.slice(i).match(/^([a-zA-Z]+)(-?\d+)? ?/);
           if (wm) {
-            const word = wm[1];
-            const param = wm[2] !== undefined ? parseInt(wm[2], 10) : null;
+            const word = wm[1], param = wm[2] !== undefined ? parseInt(wm[2], 10) : null;
             i += wm[0].length;
             if (word === 'par' || word === 'line' || word === 'row') out += '\n';
             else if (word === 'tab' || word === 'cell') out += '\t';
             else if (word === 'uc' && param !== null) ucSkip = Math.max(0, param);
             else if (word === 'u' && param !== null) {
-              const cp = param < 0 ? param + 65536 : param;
-              out += String.fromCharCode(cp);
+              out += String.fromCharCode(param < 0 ? param + 65536 : param);
               if (ucSkip > 0 && i < src.length && src[i] !== '\\' && src[i] !== '{' && src[i] !== '}') i += ucSkip;
               else if (ucSkip > 0 && src.slice(i, i + 2) === "\\'") i += 4;
             }
-          } else {
-            i++;
-          }
+          } else i++;
         }
         continue;
       }
@@ -1948,8 +1550,7 @@
   }
 
   function parseHtmlAsDoc(text) {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(text, 'text/html');
+    const doc = new DOMParser().parseFromString(text, 'text/html');
     doc.querySelectorAll('script, style, meta, link, head').forEach((el) => el.remove());
     return doc.body ? doc.body.innerHTML : '';
   }
@@ -2046,8 +1647,8 @@
       nextDifat = view.getUint32(off + entriesPerDifat * 4, true);
     }
 
-    const intsPerSec = sectorSize / 4;
     const fat = [];
+    const intsPerSec = sectorSize / 4;
     for (let i = 0; i < difat.length; i++) {
       const off = (difat[i] + 1) * sectorSize;
       if (off + sectorSize > bytes.length) break;
@@ -2056,8 +1657,7 @@
 
     const readChain = (startSid, maxBytes) => {
       const chunks = [];
-      let total = 0;
-      let sid = startSid;
+      let total = 0, sid = startSid;
       const visited = new Set();
       while (sid < ENDOFCHAIN && sid < fat.length && !visited.has(sid) && total < maxBytes) {
         visited.add(sid);
@@ -2085,12 +1685,7 @@
       const nameLen = dirView.getUint16(off + 64, true);
       if (nameLen < 2 || nameLen > 64) continue;
       const name = decodeUtf16Le(dirBytes, off, off + nameLen - 2).toLowerCase();
-      const entry = {
-        name,
-        type: objType,
-        startSid: dirView.getUint32(off + 116, true),
-        size: dirView.getUint32(off + 120, true)
-      };
+      const entry = { name, type: objType, startSid: dirView.getUint32(off + 116, true), size: dirView.getUint32(off + 120, true) };
       if (objType === 5 && !rootEntry) rootEntry = entry;
       if (objType === 2) entries[name] = entry;
     }
@@ -2098,10 +1693,8 @@
     const wDocEntry = entries.worddocument;
     if (!wDocEntry || wDocEntry.size < 64) return extractLegacyTextRuns(bytes);
 
-    const miniStream = (rootEntry && rootEntry.startSid < ENDOFCHAIN && rootEntry.size > 0)
-      ? readChain(rootEntry.startSid, rootEntry.size) : null;
-    const miniFatRaw = (numMiniFatSectors > 0 && firstMiniFatSector < ENDOFCHAIN)
-      ? readChain(firstMiniFatSector, numMiniFatSectors * sectorSize) : new Uint8Array(0);
+    const miniStream = (rootEntry && rootEntry.startSid < ENDOFCHAIN && rootEntry.size > 0) ? readChain(rootEntry.startSid, rootEntry.size) : null;
+    const miniFatRaw = (numMiniFatSectors > 0 && firstMiniFatSector < ENDOFCHAIN) ? readChain(firstMiniFatSector, numMiniFatSectors * sectorSize) : new Uint8Array(0);
     const miniFatView = new DataView(miniFatRaw.buffer, miniFatRaw.byteOffset, miniFatRaw.byteLength);
     const miniFat = [];
     for (let p = 0; p + 4 <= miniFatRaw.length; p += 4) miniFat.push(miniFatView.getUint32(p, true));
@@ -2110,8 +1703,7 @@
       if (!entry) return null;
       if (entry.size < miniCutoff && miniStream && miniFat.length > 0) {
         const chunks = [];
-        let total = 0;
-        let sid = entry.startSid;
+        let total = 0, sid = entry.startSid;
         const visited = new Set();
         while (sid < ENDOFCHAIN && sid < miniFat.length && !visited.has(sid) && total < entry.size) {
           visited.add(sid);
@@ -2136,18 +1728,13 @@
     const wView = new DataView(wDoc.buffer, wDoc.byteOffset, wDoc.byteLength);
     const wIdent = wView.getUint16(0, true);
     const flags = wView.getUint16(10, true);
-
-    if ((flags & 0x0100) !== 0) {
-      throw new Error('Password-protected .doc files cannot be opened offline.');
-    }
+    if ((flags & 0x0100) !== 0) throw new Error('Password-protected .doc files cannot be opened offline.');
 
     if (wIdent === 0xA5EC) {
-      const tblName = (flags & 0x0200) ? '1table' : '0table';
-      const tblBytes = readStream(entries[tblName]);
-      let ccpText = 0;
+      const tblBytes = readStream(entries[(flags & 0x0200) ? '1table' : '0table']);
       const csw = wView.getUint16(32, true);
       const fibRgLwOff = 34 + csw * 2 + 2;
-      if (fibRgLwOff + 16 <= wDoc.length) ccpText = wView.getUint32(fibRgLwOff + 12, true);
+      const ccpText = (fibRgLwOff + 16 <= wDoc.length) ? wView.getUint32(fibRgLwOff + 12, true) : 0;
       if (tblBytes && tblBytes.length > 0) {
         const pieceText = parseClxPieceTable(wDoc, wView, tblBytes, ccpText);
         if (pieceText && pieceText.length > 0) return pieceText;
@@ -2176,7 +1763,7 @@
     }
     return { mode: 'text', text: extractLegacyTextRuns(bytes) };
   }
-  // =========================================================================
+    // =========================================================================
   // Document Open / Save / Export / Share Workflows
   // =========================================================================
 
@@ -2189,13 +1776,14 @@
       });
 
       const ext = String(meta.extension || fileMeta.extension || '').toLowerCase();
-      const titleEl = $('word-doc-title');
-      if (titleEl) titleEl.value = meta.name || fileMeta.name || 'Document.docx';
+      if ($('word-doc-title')) $('word-doc-title').value = meta.name || fileMeta.name || 'Document.docx';
 
       currentFileUri = meta.uri || fileMeta.uri;
       currentFileExt = ext || 'docx';
       currentCanWrite = Boolean(meta.canWrite);
+      resetLayoutState();
       resetHeaderFooterState();
+      applyLayoutToPaper();
       applyHeaderFooterToPaper();
 
       let openedMessage = `Opened ${meta.name || fileMeta.name}`;
@@ -2224,22 +1812,20 @@
         await yieldFrame();
         const recovered = decodeLegacyDocFile(bytes);
         quill.setContents([]);
-        if (recovered.mode === 'html' && recovered.html) {
-          quill.clipboard.dangerouslyPasteHTML(recovered.html);
-        } else {
-          quill.setText(recovered.text || '');
-        }
+        if (recovered.mode === 'html' && recovered.html) quill.clipboard.dangerouslyPasteHTML(recovered.html);
+        else quill.setText(recovered.text || '');
         currentFileExt = 'doc';
         openedMessage = 'Opened legacy .doc (text recovered) — Save creates .docx';
       } else {
         clearExactDocxState();
-        const text = new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, '');
-        quill.setText(text);
+        quill.setText(new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, ''));
       }
 
       quill.history.clear();
       isDirty = false;
       setAutosaveStatus('Opened', 'var(--neon-lime)');
+      if (!isExactDocxMode && paginationCtrl) paginationCtrl.scheduleRecompute(80);
+      if (proUICtrl) proUICtrl.refreshFootnotesPreview();
       updateStatusBar();
       global.MicahApp.hideLoading();
       global.MicahApp.toast(openedMessage, 'success', ext === 'doc' ? 3600 : 2200);
@@ -2274,8 +1860,7 @@
     const mimeDocx = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
     try {
-      let targetUri = (!forceSaveAs && currentFileUri && currentCanWrite && currentFileExt === 'docx')
-        ? currentFileUri : '';
+      let targetUri = (!forceSaveAs && currentFileUri && currentCanWrite && currentFileExt === 'docx') ? currentFileUri : '';
       let finalName = desiredName;
 
       if (!targetUri) {
@@ -2321,9 +1906,7 @@
       const created = await global.MicahBridge.file.createDocumentPicker(fileName, 'text/plain');
       if (!created || created.cancelled) return;
       global.MicahApp.showLoading('Exporting .TXT...');
-      const plain = isExactDocxMode
-        ? ($('word-exact-host') ? $('word-exact-host').innerText : '')
-        : quill.getText();
+      const plain = isExactDocxMode ? ($('word-exact-host') ? $('word-exact-host').innerText : '') : quill.getText();
       await global.MicahBridge.file.writeFileBytes(plain, {
         targetUri: created.uri,
         fileName: created.name || fileName,
@@ -2340,8 +1923,7 @@
 
   async function exportAsPdfPrint() {
     closeFileModal();
-    const jobName = sanitizeDocTitle($('word-doc-title') ? $('word-doc-title').value : 'MICAH_Document', 'pdf')
-      .replace(/\.[^.]+$/, '');
+    const jobName = sanitizeDocTitle($('word-doc-title') ? $('word-doc-title').value : 'MICAH_Document', 'pdf').replace(/\.[^.]+$/, '');
     try {
       await global.MicahBridge.pdf.printCurrentWebView(jobName);
     } catch (err) {
@@ -2383,15 +1965,8 @@
     setAutosaveStatus('New', 'var(--electric-cyan)');
   }
 
-  function openFileModal() {
-    const m = $('word-file-modal');
-    if (m) m.classList.remove('hidden');
-  }
-
-  function closeFileModal() {
-    const m = $('word-file-modal');
-    if (m) m.classList.add('hidden');
-  }
+  function openFileModal() { if ($('word-file-modal')) $('word-file-modal').classList.remove('hidden'); }
+  function closeFileModal() { if ($('word-file-modal')) $('word-file-modal').classList.add('hidden'); }
 
   // =========================================================================
   // Event Wiring & Studio Lifecycle (mount / unmount / onBack)
@@ -2412,7 +1987,6 @@
       });
     }
 
-    // Header/Footer & Table Style Events
     if ($('word-btn-hf')) $('word-btn-hf').addEventListener('click', openHeaderFooterModal);
     if ($('word-ins-hf')) $('word-ins-hf').addEventListener('click', openHeaderFooterModal);
     if ($('word-paper-header')) $('word-paper-header').addEventListener('click', openHeaderFooterModal);
@@ -2428,9 +2002,7 @@
       });
     }
     if ($('word-hf-modal')) {
-      $('word-hf-modal').addEventListener('click', (e) => {
-        if (e.target === $('word-hf-modal')) closeHeaderFooterModal();
-      });
+      $('word-hf-modal').addEventListener('click', (e) => { if (e.target === $('word-hf-modal')) closeHeaderFooterModal(); });
     }
     if ($('word-tbl-style')) {
       $('word-tbl-style').addEventListener('change', (e) => {
@@ -2442,8 +2014,7 @@
 
     rootEl.querySelector('.word-ribbon-tabs').addEventListener('click', (e) => {
       const tab = e.target.closest('.ribbon-tab[data-ribbon-tab]');
-      if (!tab) return;
-      switchRibbonTab(tab.getAttribute('data-ribbon-tab'));
+      if (tab) switchRibbonTab(tab.getAttribute('data-ribbon-tab'));
     });
 
     rootEl.querySelectorAll('.rib-btn').forEach((btn) => {
@@ -2455,41 +2026,39 @@
       restoreFocusAndApply(() => quill.format('header', val, 'user'));
     });
     $('word-fmt-font').addEventListener('change', (e) => {
-      restoreFocusAndApply(() => quill.format('font', e.target.value || false, 'user'));
+      if (fontsCtrl) fontsCtrl.applyFont(e.target.value);
+      else applyInlineFormatSafe('font', e.target.value || false);
     });
     $('word-fmt-size').addEventListener('change', (e) => {
-      restoreFocusAndApply(() => quill.format('size', e.target.value || false, 'user'));
+      if (fontsCtrl) fontsCtrl.applySize(e.target.value);
+      else applyInlineFormatSafe('size', e.target.value || false);
     });
 
     rootEl.querySelectorAll('.rib-btn[data-fmt]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const key = btn.getAttribute('data-fmt');
-        restoreFocusAndApply((sel) => {
-          const cur = quill.getFormat(sel.index, sel.length);
-          quill.format(key, !cur[key], 'user');
-        });
+        const sel = getSafeSelection();
+        const cur = quill.getFormat(sel.index, sel.length);
+        if (key === 'blockquote') {
+          restoreFocusAndApply(() => quill.format('blockquote', !cur.blockquote, 'user'));
+        } else {
+          applyInlineFormatSafe(key, !cur[key]);
+        }
       });
     });
 
     rootEl.querySelectorAll('.rib-btn[data-script]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const val = btn.getAttribute('data-script');
-        restoreFocusAndApply((sel) => {
-          const cur = quill.getFormat(sel.index, sel.length);
-          quill.format('script', cur.script === val ? false : val, 'user');
-        });
+        const sel = getSafeSelection();
+        const cur = quill.getFormat(sel.index, sel.length);
+        applyInlineFormatSafe('script', cur.script === val ? false : val);
       });
     });
 
-    $('word-fmt-color').addEventListener('change', (e) => {
-      restoreFocusAndApply(() => quill.format('color', e.target.value, 'user'));
-    });
-    $('word-fmt-bg').addEventListener('change', (e) => {
-      restoreFocusAndApply(() => quill.format('background', e.target.value, 'user'));
-    });
-    $('word-btn-clear-bg').addEventListener('click', () => {
-      restoreFocusAndApply(() => quill.format('background', false, 'user'));
-    });
+    $('word-fmt-color').addEventListener('change', (e) => applyInlineFormatSafe('color', e.target.value));
+    $('word-fmt-bg').addEventListener('change', (e) => applyInlineFormatSafe('background', e.target.value));
+    $('word-btn-clear-bg').addEventListener('click', () => applyInlineFormatSafe('background', false));
 
     rootEl.querySelectorAll('.rib-btn[data-align]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2510,15 +2079,12 @@
 
     rootEl.querySelectorAll('.rib-btn[data-indent]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const val = btn.getAttribute('data-indent');
-        restoreFocusAndApply(() => quill.format('indent', val, 'user'));
+        restoreFocusAndApply(() => quill.format('indent', btn.getAttribute('data-indent'), 'user'));
       });
     });
 
     $('word-btn-clear-fmt').addEventListener('click', () => {
-      restoreFocusAndApply((sel) => {
-        quill.removeFormat(sel.index, Math.max(1, sel.length), 'user');
-      });
+      restoreFocusAndApply((sel) => quill.removeFormat(sel.index, Math.max(1, sel.length), 'user'));
     });
 
     $('word-ins-image').addEventListener('click', insertGalleryImage);
@@ -2574,6 +2140,7 @@
       if (parsed.title && $('word-doc-title')) $('word-doc-title').value = parsed.title;
       currentFileUri = parsed.currentFileUri || '';
       currentFileExt = parsed.currentFileExt || 'docx';
+      resetLayoutState();
       if (parsed.layout) layoutState = { ...layoutState, ...parsed.layout };
       if (parsed.headerFooter) headerFooterState = { ...headerFooterState, ...parsed.headerFooter };
       else resetHeaderFooterState();
@@ -2583,6 +2150,8 @@
       quill.history.clear();
       isDirty = false;
       setAutosaveStatus('Restored', 'var(--neon-lime)');
+      if (paginationCtrl) paginationCtrl.scheduleRecompute(80);
+      if (proUICtrl) proUICtrl.refreshFootnotesPreview();
       updateStatusBar();
       return true;
     } catch (err) {
@@ -2602,22 +2171,19 @@
       viewZoom = 1.0;
       isPageView = false;
       isDarkPaper = false;
-      layoutState = { size: 'a4', orient: 'portrait', margin: 'normal', spacing: '1.5', tableStyle: 'blue' };
+      resetLayoutState();
       resetHeaderFooterState();
+      pageStats = { currentPage: 1, totalPages: 1, lightweightMode: false, pagedVisualEnabled: true };
       findMatches = [];
       activeMatchIdx = -1;
       rawDocxBytes = null;
       isExactDocxMode = false;
       editContentLoaded = true;
 
+      const mods = await ensureWordSubmodules();
+
       injectOfficeFontsAndProCssOnce();
-      populateFontDropdown();
       injectWordProContainers();
-
-      if (global.MicahI18n) {
-        global.MicahI18n.applyToDOM(rootEl);
-      }
-
       registerQuillExtensionsOnce();
 
       const mountNode = $('word-quill-editor');
@@ -2631,13 +2197,75 @@
         }
       });
 
+            // Initialize modular sub-controllers cleanly after Quill mounts
+      if (mods.fonts && typeof mods.fonts.createController === 'function') {
+        fontsCtrl = mods.fonts.createController({
+          rootEl,
+          resolveAssetUrl,
+          getQuill: () => quill,
+          getSafeSelection,
+          setLastSelection: (sel) => { lastSelection = sel; },
+          isExactDocxMode: () => isExactDocxMode,
+          enterEditMode: enterEditModeFromExact,
+          scheduleAutosave,
+          syncToolbarState
+        });
+        fontsCtrl.mountUI();
+      }
+
+      if (mods.pagination && typeof mods.pagination.createController === 'function') {
+        paginationCtrl = mods.pagination.createController({
+          rootEl,
+          getQuill: () => quill,
+          getLayoutState: () => layoutState,
+          getHeaderFooterState: () => headerFooterState,
+          isExactDocxMode: () => isExactDocxMode,
+          enterEditMode: enterEditModeFromExact,
+          getSafeSelection,
+          onPageStatsChanged: (st) => {
+            pageStats = st;
+            updateStatusBar();
+          }
+        });
+        paginationCtrl.mountUI();
+      }
+
+      if (mods.proUI && typeof mods.proUI.createController === 'function') {
+        proUICtrl = mods.proUI.createController({
+          rootEl,
+          getQuill: () => quill,
+          getLayoutState: () => layoutState,
+          getSafeSelection,
+          isExactDocxMode: () => isExactDocxMode,
+          enterEditMode: enterEditModeFromExact,
+          scheduleAutosave,
+          onLayoutOrContentChanged: () => { if (paginationCtrl) paginationCtrl.scheduleRecompute(60); },
+          openFontPicker: (anchorEl) => { if (fontsCtrl) fontsCtrl.openPopover('font', anchorEl); },
+          stepFontSize: (delta) => { if (fontsCtrl) fontsCtrl.stepSize(delta); }
+        });
+        proUICtrl.mountUI();
+      }
+
+      if (global.MicahI18n) {
+        global.MicahI18n.applyToDOM(rootEl);
+      }
+
       quill.on('selection-change', (range) => {
-        if (range) { lastSelection = range; syncToolbarState(); }
+        if (range) {
+          lastSelection = range;
+          if (fontsCtrl) fontsCtrl.syncFromSelection(range);
+          syncToolbarState();
+        }
+        if (proUICtrl) proUICtrl.onSelectionChange(range);
       });
 
       quill.on('text-change', (delta, oldDelta, source) => {
+        if (fontsCtrl) fontsCtrl.handleTextChange(delta, source);
         updateStatusBar();
         if (source === 'user') scheduleAutosave();
+        if (paginationCtrl) paginationCtrl.scheduleRecompute(120);
+        if (proUICtrl) proUICtrl.onTextChange();
+
         const bar = $('word-find-bar');
         if (bar && !bar.classList.contains('hidden')) {
           if (findRefreshTimer) clearTimeout(findRefreshTimer);
@@ -2649,18 +2277,24 @@
       applyLayoutToPaper();
       applyHeaderFooterToPaper();
 
-      resizeListener = () => { if (isExactDocxMode) computeAndApplyExactZoom(); };
+      resizeListener = () => {
+        if (isExactDocxMode) computeAndApplyExactZoom();
+        else if (paginationCtrl) {
+          paginationCtrl.updateRuler();
+          paginationCtrl.scheduleRecompute(120);
+        }
+      };
       global.addEventListener('resize', resizeListener);
 
       if (options.openFile) {
         await openExternalDocument(options.openFile);
       } else if (options.importPlainText) {
         clearExactDocxState();
-        const titleEl = $('word-doc-title');
-        if (titleEl) titleEl.value = ensureDocxFileName(options.importPlainText.title || 'OCR_Document.docx');
+        if ($('word-doc-title')) $('word-doc-title').value = ensureDocxFileName(options.importPlainText.title || 'OCR_Document.docx');
         quill.setText(options.importPlainText.text || '');
         quill.history.clear();
         scheduleAutosave();
+        if (paginationCtrl) paginationCtrl.scheduleRecompute(60);
         updateStatusBar();
       } else if (options.resumeDraftId) {
         await restoreWordDraft(options.resumeDraftId);
@@ -2673,6 +2307,9 @@
 
     async unmount() {
       closeHeaderFooterModal();
+      if (fontsCtrl) { fontsCtrl.destroy(); fontsCtrl = null; }
+      if (paginationCtrl) { paginationCtrl.destroy(); paginationCtrl = null; }
+      if (proUICtrl) { proUICtrl.destroy(); proUICtrl = null; }
       if (resizeListener) { global.removeEventListener('resize', resizeListener); resizeListener = null; }
       if (autosaveTimer) { clearTimeout(autosaveTimer); autosaveTimer = null; }
       if (findRefreshTimer) { clearTimeout(findRefreshTimer); findRefreshTimer = null; }
@@ -2691,21 +2328,12 @@
     },
 
     onBack() {
-      const hfModal = $('word-hf-modal');
-      if (hfModal && !hfModal.classList.contains('hidden')) {
-        closeHeaderFooterModal();
-        return true;
-      }
-      const fileModal = $('word-file-modal');
-      if (fileModal && !fileModal.classList.contains('hidden')) {
-        closeFileModal();
-        return true;
-      }
-      const findBar = $('word-find-bar');
-      if (findBar && !findBar.classList.contains('hidden')) {
-        toggleFindBar(false);
-        return true;
-      }
+      if (fontsCtrl && fontsCtrl.isPopoverOpen()) { fontsCtrl.closePopover(); return true; }
+      if (paginationCtrl && paginationCtrl.isSectionModalOpen()) { paginationCtrl.closeSectionModal(); return true; }
+      if (proUICtrl && proUICtrl.handleBack()) return true;
+      if ($('word-hf-modal') && !$('word-hf-modal').classList.contains('hidden')) { closeHeaderFooterModal(); return true; }
+      if ($('word-file-modal') && !$('word-file-modal').classList.contains('hidden')) { closeFileModal(); return true; }
+      if ($('word-find-bar') && !$('word-find-bar').classList.contains('hidden')) { toggleFindBar(false); return true; }
       return false;
     }
   });
